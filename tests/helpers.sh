@@ -1,16 +1,16 @@
 # shellcheck shell=bash
 # tests/helpers.sh — plain-shell test kit, no dependencies. Sourced by run.sh.
 
-HROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export HARNESS_HOME="$HROOT"
-export PATH="$HROOT/bin:$PATH"
+PROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PLUMB_HOME="$PROOT"
+export PATH="$PROOT/bin:$PATH"
 # shellcheck disable=SC2034  # used by the sourced test-*.sh files
-G="$HROOT/gates"
+G="$PROOT/gates"
 # shellcheck disable=SC2034  # used by the sourced test-*.sh files
-A="$HROOT/adapters"
+A="$PROOT/adapters"
 PASS=0; FAIL=0; T=""; OUT=""; RC=0; TESTTMP=""
 
-t() { T="$1"; TESTTMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-test.XXXXXX")"; }
+t() { T="$1"; TESTTMP="$(mktemp -d "${TMPDIR:-/tmp}/plumb-test.XXXXXX")"; }
 
 # fresh git repo with a Makefile toolchain (pass "notool" to omit), cd into it
 mkrepo() {
@@ -74,7 +74,7 @@ fail() {
   FAIL=$((FAIL+1)); echo "FAIL: $T — $1"
   if [ -n "${OUT:-}" ]; then printf '%s\n' "$OUT" | sed 's/^/    /' | head -12; fi
 }
-report() { echo; echo "harness tests: $((PASS+FAIL)) assertions, $FAIL failed"; [ "$FAIL" -eq 0 ]; }
+report() { echo; echo "plumb tests: $((PASS+FAIL)) assertions, $FAIL failed"; [ "$FAIL" -eq 0 ]; }
 
 # stub kiro-cli in $TESTTMP/bin: verifies invocation shape + inlined role,
 # answers per role, decorates output with ANSI to exercise stripping

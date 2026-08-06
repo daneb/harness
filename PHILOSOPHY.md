@@ -1,11 +1,11 @@
-# PHILOSOPHY — why the harness behaves this way
+# PHILOSOPHY — why plumb behaves this way
 
 You will be refused by this tool. This document exists so that when it
 happens, you know why the refusal is correct and what the effective response
 is. Read it once before your first task; return to the field guide whenever
 a gate blocks you.
 
-([HARNESS-PLAN.md](HARNESS-PLAN.md) is the design; [README.md](README.md) is
+([PLUMB-PLAN.md](PLUMB-PLAN.md) is the design; [README.md](README.md) is
 the reference; `templates/PRINCIPLES.md` is the pocket version of this.)
 
 ---
@@ -16,7 +16,7 @@ the reference; `templates/PRINCIPLES.md` is the pocket version of this.)
 in one sitting without tiring; your ability to genuinely review code has not
 changed since before agents existed. Every failure mode of AI-assisted
 development is some version of that ratio going wrong — more code produced
-than anyone comprehends. The harness is a machine for rationing the scarce
+than anyone comprehends. Plumb is a machine for rationing the scarce
 resource: it concentrates your judgment at exactly two points (approving the
 spec, reading the final diff) and mechanically guarantees that everything
 between them held to contract.
@@ -34,8 +34,8 @@ Everything else follows from one rule:
 These do not bend for convenience, deadlines, or good arguments. A change to
 any of them is not a feature request; it is a different tool.
 
-1. **Humans author specs.** Agents may critique a spec (`harness critique`)
-   and reorganize one (`harness split` — the human's own words, repartitioned,
+1. **Humans author specs.** Agents may critique a spec (`plumb critique`)
+   and reorganize one (`plumb split` — the human's own words, repartitioned,
    staged as drafts). They never add intent, and nothing agent-touched is ever
    pre-approved: staged output is forced to `Status: draft` mechanically, not
    by instruction.
@@ -47,15 +47,16 @@ any of them is not a feature request; it is a different tool.
    commit.
 4. **No default toolchain.** A repo with no lint/typecheck/test config is
    refused (exit 2), never accommodated. The repo defines its quality bar or
-   the harness does not work there.
-5. **The harness emits; it never serves.** Structured files on disk are the
+   plumb does not work there.
+5. **Plumb emits; it never serves.** Structured files on disk are the
    entire observability contract. Dashboards, servers, and live agent views
    belong to external tools reading those files.
 6. **Judgment stays concentrated at G0 and G3.** Features that smear human
    attention across the middle phases — supervision UX, approval prompts
    mid-pipeline, notification streams — are rejected on principle.
-7. **Small stays small.** ~1,700 product lines (v1 was ~1,500; raised once, in
-   the open, for v2 scope — HARNESS-PLAN §9.6), a four-key config, three-ish
+7. **Small stays small.** ~2,300 product lines (v1 was ~1,500; raised to
+   ~1,700 for v2 scope, then again — in the open — for the Plumbline
+   rename/build order, PLUMB-PLAN §9.6, §9.7), a four-key config, three-ish
    roles. Every addition is argued against the budget, and deletion is a
    first-class operation.
 
@@ -69,9 +70,9 @@ That check is you, at G0. If an agent writes the spec, the pipeline's anchor
 becomes another agent artifact, and G0 degrades into approving something
 plausible you didn't think through — approval theater. Writing the
 acceptance criteria is not overhead before the work; it *is* the work of
-understanding. Use `harness critique` to have a fresh agent find the holes
+understanding. Use `plumb critique` to have a fresh agent find the holes
 in your draft — critique strengthens authorship, generation replaces it.
-When the critique flags a bundled spec, `harness split` stages the partition
+When the critique flags a bundled spec, `plumb split` stages the partition
 as draft specs — a purely clerical reorganization of your own words, each of
 which you still edit and approve yourself. That is the full extent of agent
 involvement in specs, deliberately: an agent that *applies* critique fixes
@@ -94,9 +95,9 @@ budget deliberately ignores them.
 a proxy for review burden, and the proxy pinches at the edges: greenfield
 work (a new self-contained module) reads far faster per line than the same
 count scattered across existing files, so early-phase repos legitimately dial
-the budget up — per repo, in `.harness.toml`, committed with a reason. The
+the budget up — per repo, in `.plumb.toml`, committed with a reason. The
 visible commit is the ratchet-brake: one calibration is tuning, a history of
-creeping bumps is your specs growing, and `harness stats` will show which
+creeping bumps is your specs growing, and `plumb stats` will show which
 story you're in. What never changes: the number must keep meaning "product
 lines a human will genuinely review," and a coherent slightly-over feature
 beats two mutilated fragments that duck the number.
@@ -105,28 +106,28 @@ beats two mutilated fragments that duck the number.
 Self-review is contaminated review — the author (human or model) sees what
 they meant, not what they wrote. The reviewer shares no context with the
 implementer, cannot write, and is told to distrust the diff's own narration.
-And because an LLM judge can fail silently, the harness measures it: every
-verdict and every G3 decision is logged, and `harness calibrate` tells you
+And because an LLM judge can fail silently, plumb measures it: every
+verdict and every G3 decision is logged, and `plumb calibrate` tells you
 whether the reviewer actually catches what you catch (targets: TPR ≥ 0.80,
 TNR ≥ 0.70). An unmeasured judge is a decoration.
 
-**The harness refuses repos with no toolchain (G2, exit 2) and never
+**Plumb refuses repos with no toolchain (G2, exit 2) and never
 supplies a default.** The repo's own lint/typecheck/tests are its quality
-bar; a harness that injects a generic one would make every repo accountable
+bar; a tool that injects a generic one would make every repo accountable
 to nothing in particular. If G2 refuses your repo, the repo is the problem —
 declare a bar (scripts named `lint`/`typecheck`/`test`, a Makefile, etc.)
 and retry. This refusal has ended more arguments than any code review.
 
-**The harness emits; it never serves.** Every agent run writes its full
+**Plumb emits; it never serves.** Every agent run writes its full
 transcript and usage to `.tasks/<task>/report/`; gates log results to
 `events.jsonl`. There is no dashboard and there will never be one inside the
-harness — a live view of working agents is UI for babysitting, and the
+plumb — a live view of working agents is UI for babysitting, and the
 design bets against babysitting. Watch a running agent with your session
 tool if you must; judge it at the gates.
 
 **Per-task gates verify locally; direction stays coherent through two
 artifacts and you.** Every system that verifies locally can drift globally —
-CI, peer review, TDD all share this. The harness's answer is not a gated
+CI, peer review, TDD all share this. Plumb's answer is not a gated
 master plan (direction is judgment, and judgment stays human): it is
 `DIRECTION.md` — a human-owned page of current bets, sequencing, and
 deprecations that the planner plans within and the spec critic defends —
@@ -145,7 +146,7 @@ session instead; it's better at that job.
 
 **G0 refuses** — the spec is a draft, or has no acceptance criteria. That's
 the point. Write testable criteria; set `Status: approved` only after you'd
-bet a review sitting on them. Run `harness critique` first.
+bet a review sitting on them. Run `plumb critique` first.
 
 **You're re-reviewing the same spec forever** — the tell is a reviewer that
 keeps calling one criterion "ambiguous". You're almost certainly rewording
@@ -167,30 +168,30 @@ by attrition — which is why it doesn't get to.
 
 **G1 fails** — the plan references files or symbols that don't exist, or
 declares overlapping scopes. The planner hallucinated or free-styled the
-format. Re-run `harness plan` (fresh context, new roll) or fix PLAN.md by
+format. Re-run `plumb plan` (fresh context, new roll) or fix PLAN.md by
 hand — gates validate artifacts, they don't care who wrote them. Never
 widen a scope just to make G1 pass.
 
 **G2: REFUSED (exit 2)** — the repo declares no quality bar. Add one, commit
-it, retry. The harness will not lower itself to repos that check nothing.
+it, retry. Plumb will not lower itself to repos that check nothing.
 
 **G2 runs commands you didn't write, or won't run the one you want** — the
 commands are *discovered* from your manifests: scripts named exactly `lint`,
 `typecheck`, `test` (root and sub-packages), Makefile/justfile targets of the
-same names, and the standard Rust/Go/Python declarations. `harness doctor`
-lists them. The harness never invents or edits a command, and no amount of
+same names, and the standard Rust/Go/Python declarations. `plumb doctor`
+lists them. Plumb never invents or edits a command, and no amount of
 spec-writing changes one — **specs instruct agents; manifests instruct
 gates.** If coverage (or anything else) is part of your quality bar, it goes
 *inside* the script that declares the bar: `"test": "vitest run --coverage"`
 means G2 runs and enforces it, and its output lands in `g2.log` where the
 reviewer is told to look. A script named `test:coverage` is invisible to
-discovery — deliberately: the harness runs your declared bar, not everything
+discovery — deliberately: plumb runs your declared bar, not everything
 plausible.
 
 **G2: scope violation** — a file changed outside the plan's declared Scope.
 Either the agent drifted (revert the stray change) or the plan was
 incomplete (fix the plan, re-gate G1, then G2). Uncommitted scaffolding
-(e.g. from `harness init`) also triggers this: commit it.
+(e.g. from `plumb init`) also triggers this: commit it.
 
 **G2: budget exceeded** — run the decision procedure, in order:
 1. Read the *file list*, not the diff. Count independently shippable
@@ -198,7 +199,7 @@ incomplete (fix the plan, re-gate G1, then G2). Uncommitted scaffolding
    -u -- <files>`), narrow the plan, pipeline each feature through its own
    G2→G3→merge. Two 450-line reviews beat one 900-line skim.
 2. Genuinely one irreducible change → raise `diff_budget_lines` in
-   `.harness.toml` *for this repo, committed, visible in history* — and pay
+   `.plumb.toml` *for this repo, committed, visible in history* — and pay
    for it with a proportionally longer G3. A budget bump is a public act.
 3. Never game it: don't compress code to duck the number, don't move logic
    into test files because they're exempt. The number only works while it
@@ -215,24 +216,24 @@ don't touch → it's a prerequisite task: `git stash push -u` the feature, run
 the small task through its own full pipeline, **merge it before you pop**
 (merge commits with `git add -A`, so popped files in the tree get swept in),
 then resume. A false assumption baked into the spec itself → fix the spec,
-re-approve, re-plan. Since worktrees landed (build step 3), `harness implement` gives each task
+re-approve, re-plan. Since worktrees landed (build step 3), `plumb implement` gives each task
 its own sandbox checkout on a `task/<name>` branch — tasks no longer collide,
 your checkout stays untouched until merge, and the stash dance survives only
 for work you do by hand in the main tree. A prerequisite spec is allowed to
 be five lines; small units through the pipeline is the system working.
 If the reviewer is right, the task goes back to implement (fresh context,
 with the review as input). If the reviewer is wrong, note it — your G3
-decision is recorded, and `harness calibrate` turns your disagreements into
+decision is recorded, and `plumb calibrate` turns your disagreements into
 a measured verdict on the reviewer itself.
 
 **G3** — there is no procedure for the reading. Read the diff. It's your name
 on the merge. When you *find* an issue: reject, give the one-line reason when
 prompted (it's saved to `report/g3-feedback.md` and fed to the next
 implementer run), then route like a G2 failure — implementation defect →
-`harness implement` again; wrong spec → edit it, re-approve, re-plan; a nit
+`plumb implement` again; wrong spec → edit it, re-approve, re-plan; a nit
 you'd fix faster than explain → fix it yourself and let it re-run the gates.
 Every rejection is also a calibration label: the reviewer passed something
-you caught, and `harness calibrate` remembers.
+you caught, and `plumb calibrate` remembers.
 
 ## The friction is the feedback
 
@@ -249,19 +250,19 @@ was quietly fine.
 This is also the industry's live question, mostly unasked. Generation became
 free; comprehension didn't; most teams are resolving that tension by merging
 800-line agent diffs on green CI and never measuring what happens to them.
-The harness's bet is to make the tension *visible and negotiable* instead:
+Plumb's bet is to make the tension *visible and negotiable* instead:
 when friction feels wrong, the legitimate responses are calibration in the
 open (turn the dial, commit the reason) or fixing the gate itself — never a
-quiet workaround. `harness stats` then turns "is this friction paying for
-itself" from a feeling into a number: gate failures shifting from harness
+quiet workaround. `plumb stats` then turns "is this friction paying for
+itself" from a feeling into a number: gate failures shifting from plumb
 gaps to genuine catches, budgets calibrating once versus creeping monthly.
 A tool that stops jarring you because you got better is working; one that
 stops jarring you because you routed around it has already failed.
 
-## What the harness is not
+## What plumb is not
 
 - **Not an interactive assistant.** For exploration, debugging, and
-  conversational iteration, use Claude Code or Kiro directly — the harness
+  conversational iteration, use Claude Code or Kiro directly — plumb
   adds only ceremony there. It earns its keep on *delegated* work you judge
   at two points. The handoff from a brainstorm chat into the pipeline is
   you writing the spec from your own understanding — never "now write me
@@ -281,7 +282,7 @@ stops jarring you because you routed around it has already failed.
 ## Your first week
 
 Day one: pick a small, real task. Write the spec yourself — smaller than
-feels productive (one feature, testable criteria). `harness critique`, fix
+feels productive (one feature, testable criteria). `plumb critique`, fix
 what it catches, approve. Then let the pipeline run: `plan`, `implement`,
 `review`, `approve`, `merge`. Expect to be refused at least once; when it
 happens, find the failure in the field guide before overriding anything.

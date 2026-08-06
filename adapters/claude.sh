@@ -4,13 +4,13 @@
 #   implementer → edits workdir, log in report/implement.log
 #   reviewer    → writes report/review.md (fresh context, read-only, cross-model)
 # Every run captures the full agent event stream to report/<role>-transcript.jsonl
-# and appends usage/cost to report/events.jsonl. The harness emits; it never serves.
+# and appends usage/cost to report/events.jsonl. Plumb emits; it never serves.
 set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
 
 role="${1:?usage: claude.sh <planner|implementer|reviewer> <task_dir> <workdir>}"
 td="${2:?}"; wd="${3:?}"
-sys="$HARNESS_HOME/roles/$role.md"
+sys="$PLUMB_HOME/roles/$role.md"
 [ -f "$sys" ] || die "unknown role: $role"
 command -v claude >/dev/null 2>&1 || die "claude CLI not found on PATH"
 mkdir -p "$td/report"
@@ -26,14 +26,14 @@ crosstask=""
 
 # Runs claude with $prompt/$sys, saves the stream transcript, emits the usage
 # event, prints the agent's final result text on stdout.
-sub="${HARNESS_SUBTASK:-}"   # fan-out: which task of a multi-task plan
+sub="${PLUMB_SUBTASK:-}"   # fan-out: which task of a multi-task plan
 
 run_role() {
   local tsf="$td/report/$role${sub:+-$sub}-transcript.jsonl"
   (cd "$wd" && claude -p "$prompt" \
       --append-system-prompt "$(cat "$sys")" \
       --output-format stream-json --verbose "$@") > "$tsf"
-  python3 "$HARNESS_HOME/lib/stream_result.py" "$tsf" "$td/report/events.jsonl" "$role"
+  python3 "$PLUMB_HOME/lib/stream_result.py" "$tsf" "$td/report/events.jsonl" "$role"
 }
 
 case "$role" in
@@ -82,7 +82,7 @@ never touch files outside task '$sub'-s declared Scope."
     run_role --permission-mode acceptEdits | tee "$td/report/implement${sub:+-$sub}.log"
     ;;
   reviewer)
-    model="${HARNESS_REVIEWER_MODEL:-}"   # set by bin/harness from reviewer_model config
+    model="${PLUMB_REVIEWER_MODEL:-}"   # set by bin/plumb from reviewer_model config
     margs=()
     [ -n "$model" ] && margs=(--model "$model")
     info "reviewer (fresh context, read-only${model:+, model=$model}) → report/review.md"

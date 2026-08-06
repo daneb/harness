@@ -2,7 +2,7 @@
 """Aggregate every task's events.jsonl: cost, agent time, gate outcomes.
 
 The UX health metric is gate failure rate by gate — early on, most failures
-are harness gaps; as the tool matures they should become genuine defects
+are plumb gaps; as the tool matures they should become genuine defects
 caught. Usage: stats.py <repo_root>
 """
 import glob

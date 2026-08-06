@@ -9,12 +9,12 @@ td="${1:?usage: g1-plan.sh <task_dir> <repo_root>}"
 root="${2:?usage: g1-plan.sh <task_dir> <repo_root>}"
 plan="$td/PLAN.md"
 
-[ -f "$plan" ] || die "G1: $plan not found — run 'harness plan <task>'"
+[ -f "$plan" ] || die "G1: $plan not found — run 'plumb plan <task>'"
 
 tasks=$(plan_tasks "$plan")
 [ -n "$tasks" ] || {
   echo "G1: PLAN.md contains no '## Task:' entries — the planner ignored the output format." >&2
-  echo "G1: inspect $plan and report/planner-transcript.*, then re-run 'harness plan'." >&2
+  echo "G1: inspect $plan and report/planner-transcript.*, then re-run 'plumb plan'." >&2
   exit 1
 }
 

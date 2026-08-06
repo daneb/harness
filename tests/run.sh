@@ -4,11 +4,11 @@
 set -u
 cd "$(dirname "$0")" || exit 1
 source ./helpers.sh
-source "$HARNESS_HOME/lib/common.sh"
+source "$PLUMB_HOME/lib/common.sh"
 
 # absolute paths: individual tests cd into their own scratch repos
-source "$HROOT/tests/test-gates.sh"
-source "$HROOT/tests/test-cli.sh"
-source "$HROOT/tests/test-adapters.sh"
+source "$PROOT/tests/test-gates.sh"
+source "$PROOT/tests/test-cli.sh"
+source "$PROOT/tests/test-adapters.sh"
 
 report

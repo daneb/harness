@@ -33,7 +33,7 @@ greenfield files). `Steps` is a short imperative sequence.
 - Reference only files and symbols that actually exist. G1 checks every path
   and greps for every symbol; a hallucinated reference fails the plan.
 - Keep each task small enough that its diff fits the repo's diff budget
-  (`diff_budget_lines` in .harness.toml, default 400).
+  (`diff_budget_lines` in .plumb.toml, default 400).
 - Plan to the SPEC's acceptance criteria — do not invent requirements.
 - If DIRECTION.md exists, plan within it: do not invest in what it deprecates.
   If decisions/ records exist, respect settled decisions — never reopen them.

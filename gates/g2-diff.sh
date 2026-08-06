@@ -18,7 +18,7 @@ echo "G2: task '$(basename "$td")' — scope from its PLAN.md"
 checks=$(discover_checks "$root" | awk '!seen[$0]++')
 if [ -z "$checks" ]; then
   echo "G2: REFUSED — this repo declares no lint/typecheck/test configuration." >&2
-  echo "G2: The harness never supplies a default toolchain. Add one, then retry." >&2
+  echo "G2: plumb never supplies a default toolchain. Add one, then retry." >&2
   exit 2
 fi
 
@@ -27,13 +27,13 @@ scope=$(plan_list "$plan" scope | sed -e 's/ (new)$//')
 # Porcelain quotes paths containing spaces; renames show "old -> new".
 changed=$(git -C "$root" status --porcelain -uall \
           | sed -e 's/^..[[:space:]]*//' -e 's/.* -> //' -e 's/^"//' -e 's/"$//' \
-          | grep -vE '^(\.tasks/|decisions/|\.harness\.toml$)' || true)
+          | grep -vE '^(\.tasks/|decisions/|\.plumb\.toml$|\.harness\.toml$)' || true)
 
 # Nothing to gate is not a pass — a task that changed nothing means the work
 # is elsewhere (committed, or in another tree), not that it's clean.
 if [ -z "$changed" ]; then
   echo "G2: no changes to gate for task '$(basename "$td")' — this tree has nothing uncommitted." >&2
-  echo "G2: the work may be committed, or in another tree (split-brain). Check: git worktree list; harness diff $(basename "$td")." >&2
+  echo "G2: the work may be committed, or in another tree (split-brain). Check: git worktree list; plumb diff $(basename "$td")." >&2
   exit 1
 fi
 # in_scope <file>: exact entry match, or under a directory entry (trailing /)
@@ -78,7 +78,7 @@ fi
 # --- Diff budget: added+removed product lines (tracked) + new untracked files.
 # --- Test files are exempt — the cap must never reward skipping tests.
 # Config reads from the metadata root ($td/../..): with worktrees, $root is the
-# task's sandbox and its checked-out .harness.toml may lag the real one.
+# task's sandbox and its checked-out .plumb.toml may lag the real one.
 mroot="$(cd "$td/../.." && pwd)"
 budget=$(cfg "$mroot" diff_budget_lines 400)
 # Budget counts ADDED product lines: tests are exempt (never discourage
@@ -87,7 +87,7 @@ read -r lines tlines dlines <<EOF
 $(diff_adds "$root")
 EOF
 [ "$lines" -le "$budget" ] || die "G2: diff adds $lines product lines (budget $budget; $tlines test lines exempt, $dlines deletions free).
-G2: One feature? Raise diff_budget_lines in .harness.toml, committed with a reason. Several? Split. (PHILOSOPHY.md, field guide)"
+G2: One feature? Raise diff_budget_lines in .plumb.toml, committed with a reason. Several? Split. (PHILOSOPHY.md, field guide)"
 echo "G2: diff $lines/$budget added product lines ($tlines test lines exempt, $dlines deleted free), all changes in scope"
 
 # --- Run the repo's own checks. ---

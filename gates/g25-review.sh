@@ -9,7 +9,7 @@ td="${1:?usage: g25-review.sh <task_dir> <repo_root>}"
 root="${2:?usage: g25-review.sh <task_dir> <repo_root>}"
 rv="$td/report/review.md"
 
-[ -f "$rv" ] || die "G2.5: $rv not found — run 'harness review <task>'"
+[ -f "$rv" ] || die "G2.5: $rv not found — run 'plumb review <task>'"
 
 # Tolerate markdown decoration (**VERDICT: pass**, ## Verdict: pass) but
 # still require the keyword — a review without a verdict is not a review.
@@ -18,11 +18,11 @@ verdict=$(tr '[:upper:]' '[:lower:]' < "$rv" \
           | tail -1 || true)
 [ -n "$verdict" ] || {
   echo "G2.5: review.md has no 'VERDICT:' line — the reviewer ignored the output contract." >&2
-  echo "G2.5: inspect $rv (and report/reviewer-transcript.*), then re-run 'harness review'." >&2
+  echo "G2.5: inspect $rv (and report/reviewer-transcript.*), then re-run 'plumb review'." >&2
   exit 1
 }
 
-# Calibration label, paired with the G3 human decision by `harness calibrate`.
+# Calibration label, paired with the G3 human decision by `plumb calibrate`.
 printf '{"ts":"%s","phase":"review-verdict","verdict":"%s"}\n' \
   "$(date +%Y-%m-%dT%H:%M:%S)" "$verdict" >> "$td/report/events.jsonl"
 

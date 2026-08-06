@@ -75,12 +75,12 @@ mkrepo; mktask x; mkdir -p deep/nested; echo x > deep/nested/f.txt
 no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "deep/nested/f.txt"
 
 t "G2 enforces the product-line budget"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .harness.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
 printf 'a\nb\nc\nd\ne\n' >> src/app.sh
 no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "product lines"
 
 t "G2 exempts test lines from the budget"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .harness.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
 cat >> .tasks/x/PLAN.md <<'EOF'
 EOF
 edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
@@ -89,7 +89,7 @@ mkdir -p tests; python3 -c "open('tests/big.test.sh','w').write('# t\n'*200)"
 ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "test lines exempt"
 
 t "G2 allows a lockfile when its manifest is in scope, exempt from budget"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .harness.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
 edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
 - package.json (new)"
 echo '{"name":"r","scripts":{"test":"echo ok"}}' > package.json
@@ -139,7 +139,7 @@ has "12 of 12 out-of-scope files sit under legacy/"
 has "task x"
 
 t "G2 budget: mass deletion is free, additions still counted"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .harness.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
 python3 -c "open('src/big.sh','w').write('# x\n'*500)"
 git add -A; git commit -qm big
 edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
@@ -188,7 +188,7 @@ mkrepo; mktask x; printf '# R\n\nVERDICT: concerns\n' > .tasks/x/report/review.m
 no "$G/g25-review.sh" "$PWD/.tasks/x" "$PWD"
 
 t "G2.5 passes concerns when review_blocking=false, warns"
-mkrepo; mktask x; printf 'review_blocking = false\n' > .harness.toml
+mkrepo; mktask x; printf 'review_blocking = false\n' > .plumb.toml
 printf '# R\n\nVERDICT: concerns\n' > .tasks/x/report/review.md
 ok "$G/g25-review.sh" "$PWD/.tasks/x" "$PWD"; has "non-blocking"
 

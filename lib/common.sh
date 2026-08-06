@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
-# Shared helpers, sourced by bin/harness, gates/*, adapters/*.
+# Shared helpers, sourced by bin/plumb, gates/*, adapters/*.
 # Requires bash 3.2+ (macOS default). No mapfile, no assoc arrays.
 
-HARNESS_HOME="${HARNESS_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+PLUMB_HOME="${PLUMB_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
-die()  { echo "harness: $*" >&2; exit 1; }
+die()  { echo "plumb: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
 
 repo_root() {
   local d="${1:-.}" gitdir
   git -C "$d" rev-parse >/dev/null 2>&1 \
-    || die "not inside a git repository (the harness requires git)"
+    || die "not inside a git repository (plumb requires git)"
   # Parent of the shared .git dir = the MAIN worktree, so task metadata (.tasks/)
-  # is canonical there whether harness is run from main or a linked worktree —
+  # is canonical there whether plumb is run from main or a linked worktree —
   # a task is always looked up in one place, not wherever you happen to stand.
   gitdir=$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd)
   dirname "$gitdir"
 }
 
-# cfg <repo_root> <key> <default> — flat-key lookup in .harness.toml
+# cfg <repo_root> <key> <default> — flat-key lookup in .plumb.toml (falls
+# back to a legacy .harness.toml, read but never written — 'plumb doctor
+# --fix' migrates it).
 cfg() {
-  local f="$1/.harness.toml" v=""
+  local f="$1/.plumb.toml" v=""
+  [ -f "$f" ] || f="$1/.harness.toml"
   if [ -f "$f" ]; then
     v=$(sed -nE "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*\"?([^\"#]*)\"?.*/\1/p" "$f" \
         | head -1 | sed 's/[[:space:]]*$//')
@@ -119,14 +122,14 @@ lockfile_manifest() {
 }
 
 # diff_adds <workdir> — "product_adds test_adds deletions" for the uncommitted
-# diff (tracked numstat + untracked file lines), excluding harness metadata
+# diff (tracked numstat + untracked file lines), excluding plumb metadata
 # and lockfiles. The single source of change-counting: G2's budget and loc.
 diff_adds() {
   local d="$1" p=0 t=0 del=0 a dl f n
   while read -r a dl f; do
     [ -n "$f" ] || continue
     case "$a" in ''|*[!0-9]*) continue ;; esac
-    case "$f" in .tasks/*|decisions/*|.harness.toml) continue ;; esac
+    case "$f" in .tasks/*|decisions/*|.plumb.toml|.harness.toml) continue ;; esac
     [ -n "$(lockfile_manifest "$f")" ] && continue
     del=$((del + dl))
     if is_test_file "$f"; then t=$((t + a)); else p=$((p + a)); fi
@@ -135,7 +138,7 @@ $(git -C "$d" diff HEAD --numstat 2>/dev/null)
 EOF
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    case "$f" in .tasks/*|decisions/*|.harness.toml) continue ;; esac
+    case "$f" in .tasks/*|decisions/*|.plumb.toml|.harness.toml) continue ;; esac
     [ -f "$d/$f" ] || continue
     [ -n "$(lockfile_manifest "$f")" ] && continue
     n=$(wc -l < "$d/$f")

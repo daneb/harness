@@ -7,7 +7,7 @@ source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
 td="${1:?usage: g0-spec.sh <task_dir>}"
 spec="$td/SPEC.md"
 
-[ -f "$spec" ] || die "G0: $spec not found — run 'harness spec <task>' and write the spec"
+[ -f "$spec" ] || die "G0: $spec not found — run 'plumb spec <task>' and write the spec"
 
 grep -qiE '^##[[:space:]]+acceptance criteria' "$spec" \
   || die "G0: SPEC.md has no '## Acceptance Criteria' section"

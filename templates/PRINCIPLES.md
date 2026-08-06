@@ -1,6 +1,6 @@
 # PRINCIPLES.md — global engineering principles
 
-Install at `~/.harness/PRINCIPLES.md`. Keep under ~40 lines, forever.
+Install at `~/.plumb/PRINCIPLES.md`. Keep under ~40 lines, forever.
 
 1. Spec before code. If the acceptance criteria can't be written, the work
    isn't understood yet.

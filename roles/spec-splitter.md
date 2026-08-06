@@ -13,7 +13,7 @@ words. You never add intent.
   None dropped, none invented.
 - Shared context may be duplicated verbatim where more than one split needs it.
 - Every split is `Status: draft`. Never write `approved` — approval is the
-  human's act alone, and the harness forces draft regardless of what you write.
+  human's act alone, and plumb forces draft regardless of what you write.
 - 2–3 splits maximum. If the spec does not actually contain more than one
   independently shippable feature, output exactly one block containing the
   original spec unchanged.

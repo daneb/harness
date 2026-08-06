@@ -18,8 +18,8 @@ ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
   "$A/kiro.sh" planner "$PWD/.tasks/x" "$PWD"
 ok python3 -c "
 import json,sys
-c=json.load(open('$TESTTMP/kagents/harness-planner.json'))
-assert c['name'] == 'harness-planner', 'name field is REQUIRED by kiro-cli'
+c=json.load(open('$TESTTMP/kagents/plumb-planner.json'))
+assert c['name'] == 'plumb-planner', 'name field is REQUIRED by kiro-cli'
 assert 'write' not in c['tools'], c['tools']
 assert 'shell' not in c['allowedTools'], 'trusted shell voids allowedCommands'
 assert 'allowedCommands' in c['toolsSettings']['shell']
@@ -32,8 +32,8 @@ ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
 ok python3 -c "
 import json
 for r in ['planner','implementer','reviewer','spec-critic','spec-splitter']:
-    c = json.load(open('$TESTTMP/kagents/harness-%s.json' % r))
-    assert c['name'] == 'harness-' + r, r
+    c = json.load(open('$TESTTMP/kagents/plumb-%s.json' % r))
+    assert c['name'] == 'plumb-' + r, r
 "
 
 t "another agent's invalid config does not kill this run"
@@ -41,7 +41,7 @@ mkrepo; mktask x
 mkdir -p "$TESTTMP/bin"
 cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
 #!/bin/bash
-echo "Error: Json supplied at /home/u/.kiro/agents/harness-spec-critic.json is invalid: missing field name" >&2
+echo "Error: Json supplied at /home/u/.kiro/agents/plumb-spec-critic.json is invalid: missing field name" >&2
 printf '# PLAN — x\n\n## Task: x\nScope:\n- src/app.sh\n'
 EOF
 chmod +x "$TESTTMP/bin/kiro-cli"
@@ -53,7 +53,7 @@ mkrepo; mktask x
 mkdir -p "$TESTTMP/bin"
 cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
 #!/bin/bash
-echo "Error: no agent with name harness-planner found. Falling back to user specified default" >&2
+echo "Error: no agent with name plumb-planner found. Falling back to user specified default" >&2
 printf '# PLAN — x\n\n## Task: x\nScope:\n- src/app.sh\n'
 EOF
 chmod +x "$TESTTMP/bin/kiro-cli"
@@ -67,7 +67,7 @@ ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
   "$A/kiro.sh" implementer "$PWD/.tasks/x" "$PWD"
 ok python3 -c "
 import json
-c=json.load(open('$TESTTMP/kagents/harness-implementer.json'))
+c=json.load(open('$TESTTMP/kagents/plumb-implementer.json'))
 assert 'write' in c['tools']
 assert 'shell' not in c['allowedTools'], 'trusted shell voids deniedCommands'
 assert any('git commit' in d for d in c['toolsSettings']['shell']['deniedCommands'])
@@ -77,8 +77,8 @@ assert any(d.startswith('npm') for d in c['toolsSettings']['shell']['allowedComm
 t "kiro reviewer honors cross-model override"
 mkrepo; mktask x; mkstub_kiro
 ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
-  HARNESS_REVIEWER_MODEL=some-model "$A/kiro.sh" reviewer "$PWD/.tasks/x" "$PWD"
-filehas "$TESTTMP/kagents/harness-reviewer.json" '"model": "some-model"'
+  PLUMB_REVIEWER_MODEL=some-model "$A/kiro.sh" reviewer "$PWD/.tasks/x" "$PWD"
+filehas "$TESTTMP/kagents/plumb-reviewer.json" '"model": "some-model"'
 filehas .tasks/x/report/review.md "VERDICT: pass"
 
 t "kiro adapter dies clearly when the binary is missing"
@@ -102,13 +102,13 @@ cat > ts.jsonl <<'EOF'
 {"type":"system","subtype":"init","model":"m"}
 {"type":"result","subtype":"success","is_error":true,"result":"Credit balance is too low","usage":{}}
 EOF
-no python3 "$HROOT/lib/stream_result.py" ts.jsonl ev.jsonl smoke
+no python3 "$PROOT/lib/stream_result.py" ts.jsonl ev.jsonl smoke
 filehas ev.jsonl '"is_error": true'
 
 t "stream_result.py fails when the transcript has no result"
 mkrepo
 printf '{"type":"system","subtype":"init","model":"m"}\n' > ts.jsonl
-no python3 "$HROOT/lib/stream_result.py" ts.jsonl ev.jsonl smoke; has "no result event"
+no python3 "$PROOT/lib/stream_result.py" ts.jsonl ev.jsonl smoke; has "no result event"
 
 t "spec-critic runs read-only and saves the critique"
 mkrepo; mktask x; mkstub_kiro
@@ -117,7 +117,7 @@ ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
 filehas .tasks/x/report/spec-review.md "ASSESSMENT:"
 ok python3 -c "
 import json
-c=json.load(open('$TESTTMP/kagents/harness-spec-critic.json'))
+c=json.load(open('$TESTTMP/kagents/plumb-spec-critic.json'))
 assert 'write' not in c['tools']
 "
 
