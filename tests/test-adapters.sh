@@ -96,6 +96,87 @@ filehas .tasks/x/report/events.jsonl '"cost_usd": 0.01'
 has "used \$0.0100"                                       # per-run cost on stderr
 hasfile .tasks/x/report/planner-transcript.jsonl
 
+t "claude implementer enables the sandbox by default: confined writes, no network"
+mkrepo; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "$CCAP"
+cat <<'J'
+{"type":"system","subtype":"init","model":"claude-stub"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":7,"total_cost_usd":0.01,"usage":{"input_tokens":2,"output_tokens":3},"result":"ok"}
+J
+EOF
+chmod +x "$TESTTMP/bin/claude"
+ok env PATH="$TESTTMP/bin:$PATH" CCAP="$TESTTMP/argv.txt" \
+  "$A/claude.sh" implementer "$PWD/.tasks/x" "$PWD"
+has "sandbox: enabled"
+filehas "$TESTTMP/argv.txt" "--settings"
+settings=$(grep -A1 -- "--settings" "$TESTTMP/argv.txt" | tail -1)
+ok python3 -c "
+import json,sys
+c = json.loads(sys.argv[1])['sandbox']
+assert c['enabled'] is True
+assert c['failIfUnavailable'] is True
+assert c['allowUnsandboxedCommands'] is False
+assert c['network']['strictAllowlist'] is True
+assert c['network']['allowedDomains'] == []
+" "$settings"
+
+t "claude implementer sandbox allowlist comes from PLUMB_SANDBOX_DOMAINS"
+mkrepo; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "$CCAP"
+cat <<'J'
+{"type":"system","subtype":"init","model":"claude-stub"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":7,"total_cost_usd":0.01,"usage":{"input_tokens":2,"output_tokens":3},"result":"ok"}
+J
+EOF
+chmod +x "$TESTTMP/bin/claude"
+ok env PATH="$TESTTMP/bin:$PATH" CCAP="$TESTTMP/argv.txt" PLUMB_SANDBOX_DOMAINS="pypi.org registry.npmjs.org" \
+  "$A/claude.sh" implementer "$PWD/.tasks/x" "$PWD"
+settings=$(grep -A1 -- "--settings" "$TESTTMP/argv.txt" | tail -1)
+ok python3 -c "
+import json,sys
+d = json.loads(sys.argv[1])['sandbox']['network']['allowedDomains']
+assert d == ['pypi.org', 'registry.npmjs.org'], d
+" "$settings"
+
+t "PLUMB_SANDBOX=off disables the sandbox for the implementer"
+mkrepo; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "$CCAP"
+cat <<'J'
+{"type":"system","subtype":"init","model":"claude-stub"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":7,"total_cost_usd":0.01,"usage":{"input_tokens":2,"output_tokens":3},"result":"ok"}
+J
+EOF
+chmod +x "$TESTTMP/bin/claude"
+ok env PATH="$TESTTMP/bin:$PATH" CCAP="$TESTTMP/argv.txt" PLUMB_SANDBOX=off \
+  "$A/claude.sh" implementer "$PWD/.tasks/x" "$PWD"
+if grep -qF -- "--settings" "$TESTTMP/argv.txt"; then fail "--settings passed while sandbox disabled"; else pass; fi
+has "sandbox: disabled"
+
+t "doctor reports sandbox status from the shared sandbox_status function"
+mkrepo
+run plumb doctor
+has "$(sandbox_status)"   # doctor must never re-derive this independently
+
+t "doctor names the sandbox as disabled when PLUMB_SANDBOX=off"
+mkrepo
+PLUMB_SANDBOX=off run plumb doctor
+has "sandbox.*disabled"
+
+t "doctor names the kiro sandbox gap explicitly"
+mkrepo; mkstub_kiro
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro run plumb doctor
+if [ "$RC" -eq 0 ]; then pass; else fail "doctor failed on healthy kiro setup"; fi
+has "no native sandbox equivalent"
+
 t "stream_result.py fails loud on an error result"
 mkrepo
 cat > ts.jsonl <<'EOF'

@@ -66,6 +66,14 @@ role defines — your stdout is saved verbatim as $td/PLAN.md.$crosstask"
     ;;
   implementer)
     info "implementer (write access, scoped by G2) → working tree"
+    sandbox_args=()
+    sb="$(sandbox_status)"
+    if [ "$sb" = "enabled" ]; then
+      sandbox_args=(--settings "$(sandbox_settings_json "${PLUMB_SANDBOX_DOMAINS:-}")")
+      info "sandbox: enabled — writes confined to $wd, network denied outside declared allowlist"
+    else
+      info "sandbox: $sb — implementer runs unconfined this run (plumb doctor explains why)"
+    fi
     prompt="Implement the task defined in $td/SPEC.md according to $td/PLAN.md. \
 Your working directory ($wd) is the repository checkout — write EVERY file \
 there, relative to it. NEVER write to an absolute path or a sibling directory; \
@@ -79,7 +87,7 @@ in $td/report/review.md."
     [ -n "$sub" ] && prompt="$prompt You are implementing ONLY the task \
 '## Task: $sub' from $td/PLAN.md. Sibling tasks run in parallel elsewhere — \
 never touch files outside task '$sub'-s declared Scope."
-    run_role --permission-mode acceptEdits | tee "$td/report/implement${sub:+-$sub}.log"
+    run_role --permission-mode acceptEdits ${sandbox_args[@]+"${sandbox_args[@]}"} | tee "$td/report/implement${sub:+-$sub}.log"
     ;;
   reviewer)
     model="${PLUMB_REVIEWER_MODEL:-}"   # set by bin/plumb from reviewer_model config

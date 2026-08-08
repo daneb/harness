@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# G2 — Diff gate: repo's own lint/typecheck/tests pass; diff-size budget
-# respected; no files touched outside declared scope.
-# REFUSES to run (exit 2) if the repo has no lint/type/test config of its own.
+# G2 — Diff gate: repo's own lint/typecheck/tests don't regress past their
+# recorded baseline; diff-size budget respected; no files touched outside
+# declared scope. REFUSES to run (exit 2) if the repo has no lint/type/test
+# config, or a discovered check has no recorded baseline (PLUMBLINE-PLAN.md P8).
 # Usage: g2-diff.sh <task_dir> <repo_root>
 set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
@@ -14,12 +15,68 @@ plan="$td/PLAN.md"
 git -C "$root" rev-parse HEAD >/dev/null 2>&1 || die "G2: repo has no commits to diff against"
 echo "G2: task '$(basename "$td")' — scope from its PLAN.md"
 
+# Config reads from the metadata root ($td/../..): with worktrees, $root is
+# the task's sandbox and its checked-out .plumb.toml may lag the real one.
+mroot="$(cd "$td/../.." && pwd)"
+
 # --- The repo's own quality bar (lib/common.sh). No default toolchain, ever. ---
 checks=$(discover_checks "$root" | awk '!seen[$0]++')
 if [ -z "$checks" ]; then
   echo "G2: REFUSED — this repo declares no lint/typecheck/test configuration." >&2
   echo "G2: plumb never supplies a default toolchain. Add one, then retry." >&2
   exit 2
+fi
+
+# --- Baseline ratchet (PLUMBLINE-PLAN.md P8): checks run in "must not
+# --- regress" mode, not "must exit 0" mode — a repo may already carry known
+# --- violations; G2 blocks new ones, never the ones it inherited. Absence of
+# --- a baseline is a config problem (exit 2, same class as "no toolchain"),
+# --- not a check failure (exit 1).
+missing=""
+while IFS= read -r c; do
+  [ -n "$c" ] || continue
+  key=$(sanitize_check_key "$c")
+  [ -n "$(cfg "$mroot" "${key}_lines" "")" ] || missing="$missing$c
+"
+done <<EOF
+$checks
+EOF
+if [ -n "$missing" ]; then
+  echo "G2: REFUSED — no recorded baseline for:" >&2
+  printf '%s' "$missing" | sed 's/^/G2:   /' >&2
+  echo "G2: plumb never assumes a starting point for your checks. Run 'plumb init' to record one, commit it, then retry." >&2
+  exit 2
+fi
+
+# An attempted baseline increase inside THIS uncommitted change is refused —
+# the ratchet only loosens as a reviewable commit of its own, never smuggled
+# in alongside unrelated work.
+relcfg=".plumb.toml"; [ -f "$mroot/.plumb.toml" ] || relcfg=".harness.toml"
+committed=$(git -C "$mroot" show "HEAD:$relcfg" 2>/dev/null || true)
+if [ -n "$committed" ]; then
+  widened=$(python3 -c "
+import re, sys
+def parse(text):
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r'\s*([A-Za-z0-9_]+)\s*=\s*([0-9.]+)', line)
+        if m: out[m.group(1)] = float(m.group(2))
+    return out
+old, new = parse(sys.argv[1]), parse(sys.argv[2])
+for k, nv in new.items():
+    if k not in old: continue
+    ov = old[k]
+    if k.endswith('_lines') and nv > ov:
+        print('%s: %.6g -> %.6g (violations may only decrease)' % (k, ov, nv))
+    elif k.endswith('_coverage') and nv < ov:
+        print('%s: %.6g%% -> %.6g%% (coverage may only increase)' % (k, ov, nv))
+" "$committed" "$(cat "$mroot/$relcfg")")
+  if [ -n "$widened" ]; then
+    echo "G2: REFUSED — baseline widened in this uncommitted change:" >&2
+    printf '%s\n' "$widened" | sed 's/^/G2:   /' >&2
+    echo "G2: a looser ratchet is only ever a reviewable commit on its own — revert the value, or commit it separately with a reason." >&2
+    exit 2
+  fi
 fi
 
 # --- Scope check: changed files must be within the plan's declared scope. ---
@@ -76,27 +133,54 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 # --- Diff budget: added+removed product lines (tracked) + new untracked files.
-# --- Test files are exempt — the cap must never reward skipping tests.
-# Config reads from the metadata root ($td/../..): with worktrees, $root is the
-# task's sandbox and its checked-out .plumb.toml may lag the real one.
-mroot="$(cd "$td/../.." && pwd)"
+# --- Test files and doc files (*.md) are exempt — the cap must never reward
+# --- skipping tests, and must never treat a markdown edit as code to review.
 budget=$(cfg "$mroot" diff_budget_lines 400)
-# Budget counts ADDED product lines: tests are exempt (never discourage
-# tests) and deletions are free (deletion is a first-class operation).
-read -r lines tlines dlines <<EOF
+# Budget counts ADDED product lines: tests and docs are exempt (never
+# discourage tests; never count prose as code) and deletions are free
+# (deletion is a first-class operation).
+read -r lines tlines doclines dellines <<EOF
 $(diff_adds "$root")
 EOF
-[ "$lines" -le "$budget" ] || die "G2: diff adds $lines product lines (budget $budget; $tlines test lines exempt, $dlines deletions free).
+[ "$lines" -le "$budget" ] || die "G2: diff adds $lines product lines (budget $budget; $tlines test lines exempt, $doclines doc lines exempt, $dellines deletions free).
 G2: One feature? Raise diff_budget_lines in .plumb.toml, committed with a reason. Several? Split. (PHILOSOPHY.md, field guide)"
-echo "G2: diff $lines/$budget added product lines ($tlines test lines exempt, $dlines deleted free), all changes in scope"
+echo "G2: diff $lines/$budget added product lines ($tlines test lines exempt, $doclines doc lines exempt, $dellines deleted free), all changes in scope"
 
-# --- Run the repo's own checks. ---
+# --- Run the repo's own checks against their recorded baseline. Exit code
+# --- alone no longer decides pass/fail: a check that already fails at
+# --- baseline stays tolerated as long as it hasn't gotten worse.
 info "G2: commands below are discovered from this repo's own manifests — to change one, change the script it names (specs instruct agents; manifests instruct gates)"
+fail=0
 while IFS= read -r c; do
+  [ -n "$c" ] || continue
   info "G2 check: $c"
-  (cd "$root" && eval "$c") || die "G2: check failed: $c"
+  key=$(sanitize_check_key "$c")
+  clog="$td/report/g2-check-$key.log"
+  rc=0
+  (cd "$root" && eval "$c") > "$clog" 2>&1 || rc=$?
+  cat "$clog"
+  read -r clines ccov <<EOF2
+$(check_metrics "$clog")
+EOF2
+  base_lines=$(cfg "$mroot" "${key}_lines" "")
+  if [ "$rc" -eq 0 ]; then
+    echo "G2: $c — passed"
+  elif [ "$clines" -gt "$base_lines" ]; then
+    echo "G2: $c — regressed ($clines lines of output, baseline $base_lines)" >&2
+    fail=1
+  else
+    echo "G2: $c — within baseline ($clines/$base_lines lines; exit $rc tolerated, no new violations)"
+  fi
+  if [ -n "$ccov" ]; then
+    base_cov=$(cfg "$mroot" "${key}_coverage" "")
+    if [ -n "$base_cov" ] && [ "$(python3 -c "import sys; print(1 if float(sys.argv[1]) < float(sys.argv[2]) else 0)" "$ccov" "$base_cov")" -eq 1 ]; then
+      echo "G2: $c — coverage dropped ($ccov%, baseline $base_cov%)" >&2
+      fail=1
+    fi
+  fi
 done <<EOF
 $checks
 EOF
+[ "$fail" -eq 0 ] || die "G2: one or more checks regressed past their recorded baseline"
 
-echo "G2: all repo checks passed"
+echo "G2: all repo checks at or better than baseline"

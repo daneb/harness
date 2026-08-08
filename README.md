@@ -22,7 +22,7 @@ SPEC ──G0──▶ PLAN ──G1──▶ IMPLEMENT ──G2──▶ REVIEW
 | pre-G0 | *(optional)* `plumb critique`: fresh-context, read-only agent attacks the draft spec — untestable criteria, ambiguity, conflicts with the repo. Advisory; never a gate |
 | G0 | SPEC.md exists, has acceptance criteria, human set `Status: approved` |
 | G1 | Plan references only real files/symbols; fan-out scopes disjoint |
-| G2 | Repo's **own** lint/typecheck/tests pass; diff budget; scope respected. Refuses (exit 2) repos with no toolchain |
+| G2 | Repo's **own** lint/typecheck/tests don't regress past their recorded baseline; diff budget; scope respected. Refuses (exit 2) repos with no toolchain, or with checks that have no recorded baseline |
 | G2.5 | Fresh-context, read-only reviewer verdict: `pass` / `concerns` / `blocking` |
 | G3 | A human reads the diff. Interactive only — never automated |
 
@@ -41,8 +41,8 @@ flowchart TD
     plan --> G1{"G1<br>real files and symbols,<br>disjoint scopes"}
     G1 -->|"fail: re-plan or fix PLAN.md by hand"| plan
     G1 -->|pass| impl["Implementer agent edits the task<br>worktree, branch task/name"]
-    impl --> G2{"G2<br>repo's own lint/typecheck/tests,<br>diff budget, scope"}
-    G2 -->|"exit 2: repo declares no quality bar"| ref["Refused — add lint/test<br>config, commit, retry"]
+    impl --> G2{"G2<br>repo's own checks vs. baseline,<br>diff budget, scope"}
+    G2 -->|"exit 2: no quality bar, or no recorded baseline"| ref["Refused — add lint/test config,<br>or run plumb init to baseline, then retry"]
     ref -.-> G2
     G2 -->|fail| impl
     G2 -->|pass| rev["Fresh-context reviewer<br>writes review.md"]
@@ -103,14 +103,15 @@ export PATH="$PATH:/path/to/plumb/bin"
 cp templates/PRINCIPLES.md ~/.plumb/PRINCIPLES.md   # once, globally
 
 cd yourrepo                    # must be git, must have its own lint/test config
-plumb init                   # .tasks/, decisions/, AGENTS.md, .plumb.toml
+plumb init                   # .tasks/, decisions/, AGENTS.md, .plumb.toml + a recorded baseline
+git add -A && git commit -m "plumb init"   # commit the baseline — G2 reads it from HEAD
 plumb spec add-retry         # scaffold .tasks/add-retry/SPEC.md
 $EDITOR .tasks/add-retry/SPEC.md   # write it — the spec stays yours
 plumb critique add-retry     # optional: fresh-context agent attacks the draft
 $EDITOR .tasks/add-retry/SPEC.md   # fix what it caught; set "Status: approved"
 
 plumb plan add-retry         # G0 → planner agent → PLAN.md → G1
-plumb implement add-retry    # implementer agent → G2 (lint/tests/scope/budget)
+plumb implement add-retry    # implementer agent → G2 (lint/tests vs. baseline, scope/budget)
 plumb review add-retry       # fresh-context reviewer → review.md → G2.5
 plumb approve add-retry      # G3: you read the diff
 plumb merge add-retry        # commit + decisions/ record
@@ -122,7 +123,7 @@ Pipeline, in order:
 
 | Command | What it does |
 |---|---|
-| `plumb init [dir]` | set up `.tasks/`, `decisions/`, AGENTS.md, `.plumb.toml` |
+| `plumb init [dir]` | set up `.tasks/`, `decisions/`, AGENTS.md, `.plumb.toml` — and record a baseline for any discovered check plumb hasn't already baselined |
 | `plumb spec <task>` | scaffold `.tasks/<task>/SPEC.md` — then you write it and approve it |
 | `plumb critique <task>` | fresh-context agent attacks your draft spec (advisory, pre-G0) |
 | `plumb split <task>` | stage a bundled spec as N draft specs (clerical; you approve each) |
@@ -132,6 +133,13 @@ Pipeline, in order:
 | `plumb approve <task>` | G3 — you read the diff (interactive, never automated) |
 | `plumb merge <task>` | commit + decision record + writeback (requires G3 approval) |
 
+`plumb fix <task>` is a second, smaller named pipeline for a hand-made,
+single-file, ≤40-line change: `G2 → G3 → merge` only — no spec, plan,
+critique, or review phase. Not a skip flag: it's a declared gate set chosen
+in advance (PLUMBLINE-PLAN.md P13), and G2/G3 hold in it exactly as they do
+in the full pipeline. `plumb status` marks the gates it doesn't include as
+`exempt`, never as a fabricated pass.
+
 Around the pipeline:
 
 | Command | What it does |
@@ -140,6 +148,7 @@ Around the pipeline:
 | `plumb gate <g> <task>` | run one gate manually (`g0`, `g1`, `g2`, `g2.5`, `g3`) |
 | `plumb diff <task>` | show the task's changes from its own tree (no branch checkout) |
 | `plumb adopt <task>` | move work done in main into the task's worktree — explore in main, deliver isolated |
+| `plumb run <task>` | plan → implement → review → approve → merge, one command (stops at any gate failure or G3) |
 | `plumb calibrate` | reviewer verdicts vs your G3 decisions (TPR/TNR confusion matrix) |
 | `plumb stats` | cost, duration, gate failure rates across tasks |
 | `plumb doctor` | preflight: git, toolchain, adapter, dependencies |

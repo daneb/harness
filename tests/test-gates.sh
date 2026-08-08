@@ -75,12 +75,12 @@ mkrepo; mktask x; mkdir -p deep/nested; echo x > deep/nested/f.txt
 no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "deep/nested/f.txt"
 
 t "G2 enforces the product-line budget"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' >> .plumb.toml
 printf 'a\nb\nc\nd\ne\n' >> src/app.sh
 no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "product lines"
 
 t "G2 exempts test lines from the budget"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' >> .plumb.toml
 cat >> .tasks/x/PLAN.md <<'EOF'
 EOF
 edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
@@ -88,8 +88,15 @@ edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
 mkdir -p tests; python3 -c "open('tests/big.test.sh','w').write('# t\n'*200)"
 ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "test lines exempt"
 
+t "G2 exempts doc (markdown) lines from the budget"
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' >> .plumb.toml
+edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
+- NOTES.md (new)"
+python3 -c "open('NOTES.md','w').write('line\n'*500)"
+ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "doc lines exempt"
+
 t "G2 allows a lockfile when its manifest is in scope, exempt from budget"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\nnpm_run_test_lines = 1\n' >> .plumb.toml
 edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
 - package.json (new)"
 echo '{"name":"r","scripts":{"test":"echo ok"}}' > package.json
@@ -139,7 +146,7 @@ has "12 of 12 out-of-scope files sit under legacy/"
 has "task x"
 
 t "G2 budget: mass deletion is free, additions still counted"
-mkrepo; mktask x; printf 'diff_budget_lines = 3\n' > .plumb.toml
+mkrepo; mktask x; printf 'diff_budget_lines = 3\n' >> .plumb.toml
 python3 -c "open('src/big.sh','w').write('# x\n'*500)"
 git add -A; git commit -qm big
 edit .tasks/x/PLAN.md "- src/app.sh" "- src/app.sh
@@ -155,16 +162,81 @@ echo '{"name":"m","workspaces":["packages/*"]}' > package.json
 mkdir -p packages/a angular-like
 echo '{"name":"a","scripts":{"test":"echo sub tests ok"}}' > packages/a/package.json
 echo '{"name":"al","scripts":{"lint":"echo al lint ok"}}' > angular-like/package.json
+printf '[baseline]\nnpm_prefix_packages_a_run_test_lines = 1\nnpm_prefix_angular_like_run_lint_lines = 1\n' > .plumb.toml
 git add -A; git commit -qm pkgs
 echo '# ok' >> src/app.sh                       # a real change to gate
 ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
 has "npm --prefix packages/a run test"; has "npm --prefix angular-like run lint"
 
-t "G2 fails when a repo check fails"
-mkrepo; mktask x; printf 'lint:\n\t@echo lint ok\ntest:\n\t@exit 1\n' > Makefile
+t "G2 fails when a check regresses past its recorded baseline"
+mkrepo; mktask x
+printf 'lint:\n\t@echo lint ok\ntest:\n\t@echo l1; echo l2; echo l3; exit 1\n' > Makefile
 git add -A; git commit -qm mk
 echo '# ok' >> src/app.sh                        # a real change so we reach the checks
-no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "check failed"
+no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "regressed"
+
+t "G2 tolerates a check that already fails, as long as it hasn't gotten worse"
+mkrepo; mktask x
+printf 'make_test_lines = 2\n' >> .plumb.toml   # "tests ok" + make's own "Error 1" line
+printf 'lint:\n\t@echo lint ok\ntest:\n\t@echo tests ok; exit 1\n' > Makefile
+git add -A; git commit -qm mk
+echo '# ok' >> src/app.sh
+ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "within baseline"
+
+t "G2 refuses (exit 2) when a discovered check has no recorded baseline"
+mkrepo; mktask x
+rm .plumb.toml
+echo '# ok' >> src/app.sh
+rc 2 "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+has "no recorded baseline"; has "plumb init"
+
+t "G2 refuses an attempt to widen the baseline in an uncommitted change"
+mkrepo; mktask x
+edit .plumb.toml "make_lint_lines = 1" "make_lint_lines = 5"
+echo '# ok' >> src/app.sh
+rc 2 "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+has "baseline widened"; has "make_lint_lines"; has "may only decrease"
+
+t "G2 allows a baseline decrease (a real cleanup) in an uncommitted change"
+mkrepo; mktask x
+edit .plumb.toml "make_lint_lines = 1" "make_lint_lines = 0"
+echo '# ok' >> src/app.sh
+ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+
+t "G2 fails when coverage drops below its recorded baseline"
+mkrepo; mktask x
+printf 'make_test_coverage = 90\n' >> .plumb.toml
+cat > Makefile <<'EOF'
+lint:
+	@echo lint ok
+test:
+	@echo "Coverage: 80%"
+EOF
+git add -A; git commit -qm mk
+echo '# ok' >> src/app.sh
+no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "coverage dropped"
+
+t "G2 passes when coverage meets or exceeds its recorded baseline"
+mkrepo; mktask x
+printf 'make_test_coverage = 90\n' >> .plumb.toml
+cat > Makefile <<'EOF'
+lint:
+	@echo lint ok
+test:
+	@echo "Coverage: 95%"
+EOF
+git add -A; git commit -qm mk
+echo '# ok' >> src/app.sh
+ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+
+t "G2 refuses an attempt to shrink a coverage baseline in an uncommitted change"
+mkrepo; mktask x
+printf 'make_test_coverage = 90\n' >> .plumb.toml
+git add -A; git commit -qm cov
+edit .plumb.toml "make_test_coverage = 90" "make_test_coverage = 50"
+echo '# ok' >> src/app.sh
+rc 2 "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+has "may only increase"
 
 t "G2 passes in-scope, in-budget work and runs the checks"
 mkrepo; mktask x; echo '# ok' >> src/app.sh
@@ -188,7 +260,7 @@ mkrepo; mktask x; printf '# R\n\nVERDICT: concerns\n' > .tasks/x/report/review.m
 no "$G/g25-review.sh" "$PWD/.tasks/x" "$PWD"
 
 t "G2.5 passes concerns when review_blocking=false, warns"
-mkrepo; mktask x; printf 'review_blocking = false\n' > .plumb.toml
+mkrepo; mktask x; printf 'review_blocking = false\n' >> .plumb.toml
 printf '# R\n\nVERDICT: concerns\n' > .tasks/x/report/review.md
 ok "$G/g25-review.sh" "$PWD/.tasks/x" "$PWD"; has "non-blocking"
 

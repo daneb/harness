@@ -26,7 +26,7 @@ Three of the most common blockers surface here before a pipeline run.
 
 ---
 
-## G2 — toolchain discovery
+## G2 — toolchain discovery and the baseline ratchet
 
 ### `G2: REFUSED — this repo declares no lint/typecheck/test configuration` (exit 2)
 The repo has no quality bar plumb can find, and it never supplies a
@@ -35,11 +35,39 @@ Makefile/justfile target, or the standard Cargo/Go/Python config — commit it,
 retry. In a monorepo the bar may live in a sub-package; discovery walks npm
 workspaces and one-level subdirs, but the script must be named exactly.
 
+### `G2: REFUSED — no recorded baseline for: ...` (exit 2)
+The repo has a quality bar, but plumb has never measured its starting point
+for the named check(s) — either this is the first time the repo has been
+gated, or a check was added to the manifest since the last `plumb init`. Run
+`plumb init` (safe to re-run: it only adds missing entries, never touches
+ones already recorded), commit the updated `.plumb.toml`, retry.
+
+### `G2: REFUSED — baseline widened in this uncommitted change` (exit 2)
+A value in `.plumb.toml`'s `[baseline]` table moved the wrong way relative to
+what's committed at `HEAD` — a `_lines` entry went up, or a `_coverage` entry
+went down — inside the same uncommitted change as the task's own work. The
+ratchet only loosens as a commit of its own: revert the value, or commit the
+widening separately with a reason (the same discipline `diff_budget_lines`
+already asks for). This never fires on a repo's first, still-uncommitted
+`.plumb.toml` — there's nothing at `HEAD` yet to compare against.
+
+### A check fails (nonzero exit) and G2 still passes — is that a bug?
+No. Once a baseline is recorded, G2 stops asking "did every check exit 0" and
+starts asking "did this check's output get worse than its recorded
+baseline." A check that already had known violations at baseline time stays
+tolerated as long as it produces no *more* output than before — that's the
+entire point of the ratchet (PHILOSOPHY.md, non-negotiable #4). Each check's
+full captured output is at `.tasks/<task>/report/g2-check-<name>.log` if you
+want to see exactly what ran.
+
 ### G2 runs a command I didn't write / won't run the one I want (e.g. coverage)
 G2's commands are *discovered from your manifests*, not from the spec — no
 spec edit changes them. If coverage is part of your bar, put it *inside* the
 test script: `"test": "vitest run --coverage"`. A script named `test:coverage`
 is invisible to discovery by design. `plumb doctor` lists what G2 will run.
+When a check's output contains a line mentioning "coverage" with a
+percentage, G2 also records and ratchets that percentage automatically — no
+extra config, and it stacks with whatever threshold the tool itself enforces.
 
 ---
 
@@ -112,17 +140,32 @@ Naming an adapter now fails fast with the correction.
 
 ### Worktrees isolate, they do not sandbox
 A task's worktree keeps an agent's edits on their own branch and out of your
-checkout — that's a **working-tree boundary**, not a security boundary. An
-implementer agent can still read/write outside the worktree (`implement`
+checkout — that's a **working-tree boundary**, not a security boundary on its
+own. G2's scope check only catches edits that land *in the diff* — it catches
+nothing that leaves no diff.
+
+**On the claude adapter, this is now closed by the runtime, not by plumb.**
+Claude Code ships native OS-level sandboxing (Seatbelt on macOS, bubblewrap on
+Linux/WSL2), and `plumb implement` enables it for the implementer role: writes
+confined to the task's worktree, network egress denied outside
+`sandbox_allowed_domains` in `.plumb.toml` (empty by default — no escape
+hatch, no silent fallback if the sandbox can't start). `plumb doctor` reports
+`sandbox: enabled` when this is active, or names why not (`unavailable` —
+missing bubblewrap/socat or an unsupported platform; `disabled` — you set
+`PLUMB_SANDBOX=off`). See PLUMBLINE-PLAN.md §7.4.
+
+**On the kiro adapter, the gap is still open.** Kiro has no native sandbox
+equivalent; its command allowlists are containment, not confinement — an
+implementer agent could still read/write outside the worktree (`implement`
 detects and refuses this — see the isolation-leak entry below), exfiltrate
-data, or make arbitrary outbound network calls; nothing here confines process
-or network access. G2's scope check only catches edits that land *in the
-diff* — it catches nothing that leaves no diff. If your specs may originate
-from anyone other than you, or your organization's policy requires sandboxed
-execution for agent-written code, worktrees alone do not satisfy that — run
-the adapter's own sandboxing (Kiro's command allowlists are containment, not
-confinement) or a container runtime around the whole task until one is
-built in.
+data, or make arbitrary outbound network calls. `plumb doctor` names this
+explicitly rather than implying parity with the claude adapter.
+
+**Re-open condition, updated:** if your specs may originate from anyone other
+than you, or your organization's policy requires sandboxed execution for
+agent-written code — that condition is satisfied on the claude adapter today,
+and unsatisfied on kiro until it ships an equivalent or plumb wraps a
+container runtime around the whole task.
 
 ### `npm run test` → `vitest: command not found` in a task
 A fresh worktree has tracked files only — no `node_modules`. `plumb

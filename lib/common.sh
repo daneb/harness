@@ -20,13 +20,14 @@ repo_root() {
 
 # cfg <repo_root> <key> <default> — flat-key lookup in .plumb.toml (falls
 # back to a legacy .harness.toml, read but never written — 'plumb doctor
-# --fix' migrates it).
+# --fix' migrates it). Last match wins when a key repeats — a later stanza
+# overriding an earlier one (e.g. a baseline recorded once, tuned later).
 cfg() {
   local f="$1/.plumb.toml" v=""
   [ -f "$f" ] || f="$1/.harness.toml"
   if [ -f "$f" ]; then
     v=$(sed -nE "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*\"?([^\"#]*)\"?.*/\1/p" "$f" \
-        | head -1 | sed 's/[[:space:]]*$//')
+        | tail -1 | sed 's/[[:space:]]*$//')
   fi
   echo "${v:-$3}"
 }
@@ -121,18 +122,23 @@ lockfile_manifest() {
   case "$d" in .) echo "$m" ;; *) echo "$d/$m" ;; esac
 }
 
-# diff_adds <workdir> — "product_adds test_adds deletions" for the uncommitted
-# diff (tracked numstat + untracked file lines), excluding plumb metadata
-# and lockfiles. The single source of change-counting: G2's budget and loc.
+# diff_adds <workdir> — "product_adds test_adds doc_adds deletions" for the
+# uncommitted diff (tracked numstat + untracked file lines), excluding plumb
+# metadata and lockfiles. The single source of change-counting: G2's budget
+# and loc. Docs (*.md) are their own category, never product — a size cap
+# that counts markdown teaches nothing and blocks nothing worth blocking.
 diff_adds() {
-  local d="$1" p=0 t=0 del=0 a dl f n
+  local d="$1" p=0 t=0 doc=0 del=0 a dl f n
   while read -r a dl f; do
     [ -n "$f" ] || continue
     case "$a" in ''|*[!0-9]*) continue ;; esac
     case "$f" in .tasks/*|decisions/*|.plumb.toml|.harness.toml) continue ;; esac
     [ -n "$(lockfile_manifest "$f")" ] && continue
     del=$((del + dl))
-    if is_test_file "$f"; then t=$((t + a)); else p=$((p + a)); fi
+    case "$f" in
+      *.md) doc=$((doc + a)) ;;
+      *) if is_test_file "$f"; then t=$((t + a)); else p=$((p + a)); fi ;;
+    esac
   done <<EOF
 $(git -C "$d" diff HEAD --numstat 2>/dev/null)
 EOF
@@ -142,11 +148,14 @@ EOF
     [ -f "$d/$f" ] || continue
     [ -n "$(lockfile_manifest "$f")" ] && continue
     n=$(wc -l < "$d/$f")
-    if is_test_file "$f"; then t=$((t + n)); else p=$((p + n)); fi
+    case "$f" in
+      *.md) doc=$((doc + n)) ;;
+      *) if is_test_file "$f"; then t=$((t + n)); else p=$((p + n)); fi ;;
+    esac
   done <<EOF
 $(git -C "$d" ls-files --others --exclude-standard 2>/dev/null | sed -e 's/^"//' -e 's/"$//')
 EOF
-  echo "$p $t $del"
+  echo "$p $t $doc $del"
 }
 
 # is_test_file <repo-relative path> — heuristic shared by the G2 diff budget
@@ -161,6 +170,27 @@ is_test_file() {
   return 1
 }
 
+# sanitize_check_key <command> — deterministic baseline key for a discovered
+# check command (PLUMBLINE-PLAN.md P8, baseline ratchet). Spaces and
+# punctuation become underscores. Shared by `init` (writes the baseline) and
+# G2 (reads it) so a check is never looked up under a different key than it
+# was recorded under.
+sanitize_check_key() {
+  printf '%s' "$1" | tr -c 'a-zA-Z0-9' '_' | sed -E 's/_+/_/g; s/^_//; s/_$//'
+}
+
+# check_metrics <output-file> — prints "<line-count> <coverage-pct-or-empty>"
+# for a check's captured combined stdout+stderr. Line count is the
+# tool-agnostic proxy for "how many problems" — plumb never parses per-linter
+# output formats. Coverage is the last "NN[.N]%" found on a line mentioning
+# "coverage", when a check happens to report one; absent otherwise.
+check_metrics() {
+  local f="$1" lines cov
+  lines=$(wc -l < "$f" | tr -d ' ')
+  cov=$(grep -iE 'coverage' "$f" 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)?%' | tail -1 | tr -d '%')
+  echo "$lines ${cov:-}"
+}
+
 # fmt_n <count> — human-readable line counts: 24388 → 24.4k, 1234567 → 1.2M
 fmt_n() {
   awk -v n="$1" 'BEGIN {
@@ -169,6 +199,39 @@ fmt_n() {
     else                { printf "%d", n; exit }
     r = sprintf("%.1f", v); sub(/\.0$/, "", r); printf "%s%s", r, s
   }'
+}
+
+# sandbox_status — one of enabled|unavailable|disabled. Single source of truth
+# for both the claude adapter (decides whether to pass sandbox settings) and
+# `plumb doctor` (reports it) — they must never derive this independently.
+# PLUMB_SANDBOX=off is the one sanctioned, loud escape hatch.
+sandbox_status() {
+  [ "${PLUMB_SANDBOX:-}" = "off" ] && { echo disabled; return; }
+  case "$(uname -s)" in
+    Darwin) echo enabled ;;
+    Linux)  # covers WSL2 too; the sandbox needs bubblewrap + socat there
+      if command -v bwrap >/dev/null 2>&1 && command -v socat >/dev/null 2>&1
+      then echo enabled; else echo unavailable; fi ;;
+    *) echo unavailable ;;
+  esac
+}
+
+# sandbox_settings_json <domains> — Claude Code --settings JSON enabling its
+# native OS-level sandbox for the implementer: writes confined to the process
+# cwd (the task worktree) and its temp dir, network denied outside <domains>
+# (space/comma separated). No escape hatch and no silent fallback — a soft
+# boundary is not a boundary (PLUMBLINE-PLAN.md P7, §7.4).
+sandbox_settings_json() {
+  python3 -c "
+import json, sys
+domains = [d for d in sys.argv[1].replace(',', ' ').split() if d]
+print(json.dumps({'sandbox': {
+    'enabled': True,
+    'failIfUnavailable': True,
+    'allowUnsandboxedCommands': False,
+    'network': {'strictAllowlist': True, 'allowedDomains': domains},
+}}))
+" "$1"
 }
 
 # plan_tasks <plan_file> — list task slugs, one per line

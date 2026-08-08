@@ -12,7 +12,12 @@ PASS=0; FAIL=0; T=""; OUT=""; RC=0; TESTTMP=""
 
 t() { T="$1"; TESTTMP="$(mktemp -d "${TMPDIR:-/tmp}/plumb-test.XXXXXX")"; }
 
-# fresh git repo with a Makefile toolchain (pass "notool" to omit), cd into it
+# fresh git repo with a Makefile toolchain (pass "notool" to omit), cd into it.
+# `lint`/`test` each print exactly one fixed line and exit 0 — the baseline
+# below is that fixture's own real output, recorded the same way `plumb init`
+# would, so G2's baseline-presence check (PLUMBLINE-PLAN.md P8) doesn't fire
+# on every test that touches G2. A test that overwrites .plumb.toml should
+# append (`>>`), not replace, to keep this section.
 mkrepo() {
   cd "$TESTTMP" || exit 1
   rm -rf repo; mkdir repo; cd repo || exit 1
@@ -20,6 +25,7 @@ mkrepo() {
   git config user.email t@t; git config user.name t; git config commit.gpgsign false
   if [ "${1:-tool}" != "notool" ]; then
     printf 'lint:\n\t@echo lint ok\ntest:\n\t@echo tests ok\n' > Makefile
+    printf '[baseline]\nmake_lint_lines = 1\nmake_test_lines = 1\n' > .plumb.toml
   fi
   mkdir -p src
   # shellcheck disable=SC2016  # $1 is meant literally in the generated script

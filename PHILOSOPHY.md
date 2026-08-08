@@ -39,21 +39,42 @@ any of them is not a feature request; it is a different tool.
    staged as drafts). They never add intent, and nothing agent-touched is ever
    pre-approved: staged output is forced to `Status: draft` mechanically, not
    by instruction.
-2. **G3 is a human reading the diff.** Interactive terminal, every time. There
-   is no flag, environment variable, or "CI mode" that automates it, and none
-   will be added.
+2. **G3 is a human decision — attributable, recorded, and measured.** A person
+   reads the change and decides, interactively, every time. There is no flag,
+   environment variable, or "CI mode" that automates the *decision*, and none
+   will be added. But the invariant is the recorded human decision, not the
+   terminal it happens in — and presence is not scrutiny, so this gate is
+   instrumented and drilled rather than merely required
+   ([PLUMBLINE-PLAN.md](PLUMBLINE-PLAN.md) P11, §4 Phase 2).
 3. **Only gates advance the pipeline.** No skip flags, no force flags, no
    admin override. If a gate is wrong, fix the gate — in the open, in a
-   commit.
+   commit. `plumb fix` is not an exception: it is a second, smaller *named*
+   pipeline for a hand-made, single-file, ≤40-line change (`G2 → G3 → merge`
+   only), declared and committed in advance, never chosen per-task by a flag.
+   G2 and G3 hold in it exactly as they do in the full pipeline — what stays
+   forbidden is skipping a gate the chosen pipeline includes
+   ([PLUMBLINE-PLAN.md](PLUMBLINE-PLAN.md) P13).
 4. **No default toolchain.** A repo with no lint/typecheck/test config is
    refused (exit 2), never accommodated. The repo defines its quality bar or
-   plumb does not work there.
+   plumb does not work there. The same refusal now also covers a repo whose
+   checks exist but were never baselined: `plumb init` records each check's
+   current state (violation-line count, coverage where reported) into
+   `.plumb.toml`, and G2 gates on *not regressing past that baseline* rather
+   than demanding every check pass outright. This is a ratchet, not a
+   loophole — the baseline only ever moves down (coverage only ever moves
+   up), and a widened value inside an uncommitted change is refused the same
+   way an empty toolchain is: exit 2, no accommodation
+   ([PLUMBLINE-PLAN.md](PLUMBLINE-PLAN.md) P8).
 5. **Plumb emits; it never serves.** Structured files on disk are the
    entire observability contract. Dashboards, servers, and live agent views
    belong to external tools reading those files.
 6. **Judgment stays concentrated at G0 and G3.** Features that smear human
    attention across the middle phases — supervision UX, approval prompts
-   mid-pipeline, notification streams — are rejected on principle.
+   mid-pipeline, notification streams — are rejected on principle. One
+   exception, argued rather than smuggled: a single recorded interrogation round
+   immediately before G3, because comprehension is built by asking, not by
+   reading (PLUMBLINE-PLAN.md P4). It concentrates judgment at G3; it does not
+   smear it across the middle.
 7. **Small stays small.** ~2,300 product lines (v1 was ~1,500; raised to
    ~1,700 for v2 scope, then again — in the open — for the Plumbline
    rename/build order, PLUMB-PLAN §9.6, §9.7), a four-key config, three-ish
@@ -142,6 +163,22 @@ between them wastes the judgment the tool exists to conserve — if you find
 yourself watching every implementer run, use a plain interactive agent
 session instead; it's better at that job.
 
+**But a human at the gate is a control that decays, so this one is measured.**
+Reviewers of agent-authored code approve more and comment less the more of it
+they see: approval rates rise about 14.5 percentage points while inline comment
+effort falls about 22%, a drift driven by accumulated exposure rather than the
+calendar, and one that does *not* appear for human-authored changes in the same
+repositories (arXiv 2606.22721). The wider picture is bleaker — 61% of
+agent-authored pull requests in the wild receive no review activity at all. None
+of that is an argument for removing the human; it is an argument for stopping
+treating the human's presence as evidence. So G3 records what it costs you
+(time, lines shown, reason length), occasionally plants a known defect in the
+*view* of the diff and records whether you caught it, and withholds the
+reviewer's verdict until after you have decided, so the judgment is yours rather
+than an agreement. If your approval rate climbs while your catch rate falls, the
+tool says so out loud. That number is the only honest answer to "am I still
+reviewing, or just clicking?"
+
 ## Field guide: when a gate refuses you
 
 **G0 refuses** — the spec is a draft, or has no acceptance criteria. That's
@@ -172,8 +209,30 @@ format. Re-run `plumb plan` (fresh context, new roll) or fix PLAN.md by
 hand — gates validate artifacts, they don't care who wrote them. Never
 widen a scope just to make G1 pass.
 
-**G2: REFUSED (exit 2)** — the repo declares no quality bar. Add one, commit
-it, retry. Plumb will not lower itself to repos that check nothing.
+**G2: REFUSED (exit 2) — no quality bar** — the repo declares no
+lint/typecheck/test config at all. Add one, commit it, retry. Plumb will not
+lower itself to repos that check nothing.
+
+**G2: REFUSED (exit 2) — no recorded baseline** — the repo *has* a quality
+bar but plumb has never measured its starting point. Run `plumb init`; it
+records each discovered check's current violation-line count (and a coverage
+percentage, when the check reports one) into `.plumb.toml`, then retry. This
+is the same refusal category as "no quality bar" — a config problem, not a
+check failure — because a gate that judges delta needs a starting point
+before it can judge anything.
+
+**G2: REFUSED (exit 2) — baseline widened** — an uncommitted change raises a
+recorded violation count (or lowers a recorded coverage percentage). The
+ratchet only loosens as a commit of its own: revert the value in `.plumb.toml`,
+or commit the change separately with a reason, the same discipline the diff
+budget already asks for.
+
+**G2: a check fails but the gate still passes** — this is not a bug. Once a
+baseline exists, G2 stops asking "did every check exit 0" and starts asking
+"did this check get worse." A check that already carried known violations at
+baseline time stays tolerated as long as it hasn't produced *more* output
+than before; `g2.log` and `report/g2-check-<name>.log` show exactly what ran
+and what it printed, so "tolerated" is never mistaken for "silent."
 
 **G2 runs commands you didn't write, or won't run the one you want** — the
 commands are *discovered* from your manifests: scripts named exactly `lint`,
@@ -186,7 +245,9 @@ gates.** If coverage (or anything else) is part of your quality bar, it goes
 means G2 runs and enforces it, and its output lands in `g2.log` where the
 reviewer is told to look. A script named `test:coverage` is invisible to
 discovery — deliberately: plumb runs your declared bar, not everything
-plausible.
+plausible. When such a script prints a coverage percentage, G2 also ratchets
+it automatically — a second, independent check on top of whatever the tool
+itself enforces.
 
 **G2: scope violation** — a file changed outside the plan's declared Scope.
 Either the agent drifted (revert the stray change) or the plan was
@@ -258,6 +319,17 @@ itself" from a feeling into a number: gate failures shifting from plumb
 gaps to genuine catches, budgets calibrating once versus creeping monthly.
 A tool that stops jarring you because you got better is working; one that
 stops jarring you because you routed around it has already failed.
+
+**And the condition under which this whole section is wrong.** "The friction is
+the feedback" is the one claim here that could absorb any complaint as evidence
+of user error, so it gets an exit condition like every other principle: the
+friction is paying for itself only if, over a real run of tasks, escaped defects
+and rework fall — or, for a solo operator, your G3 rejection rate declines while
+diff sizes hold steady and your drill catch rate does not. If neither moves, the
+friction is cost, and the gates that produced it are the thing to change. Those
+numbers are what `plumb stats` is being built to report (PLUMBLINE-PLAN.md §4
+Phases 2–3); until it reports them, this paragraph is a promissory note and
+should be read as one.
 
 ## What plumb is not
 

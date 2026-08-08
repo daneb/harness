@@ -18,6 +18,10 @@ plumb — gated agent pipeline (gates, not virtue)
   plumb review <task>       fresh-context reviewer writes review.md, then G2.5
   plumb approve <task>      G3 — you read the diff (interactive, never automated)
   plumb merge <task>        commit + decision record (requires G3 approval)
+  plumb fix <task>          proportionate pipeline for a hand-made, single-file, ≤40-line
+                            change: G2 → G3 → merge only, no spec/plan/critique/review (P13)
+  plumb run <task>          plan → implement → review → approve → merge, one command
+                            (stops at any gate failure or a G3 rejection; sequencing only)
   plumb gate <g> <task>     run one gate manually (g0|g1|g2|g2.5|g3)
   plumb status <task>       show gate progress
   plumb diff <task>         show the task's changes from its own tree (no branch checkout)
@@ -204,6 +208,106 @@ run_gate() {
   info "gate $g PASSED"
 }
 
+# do_merge — shared by `merge` and `fix` (P13): every gate the task's own
+# pipeline declares has passed; commit, write the decision record, clean up
+# the worktree if there is one. Both pipelines produce the same record shape —
+# one code path guarantees it, rather than two hand-kept in sync.
+do_merge() {
+  for g in $GATES; do require_pass "$g"; done   # merge means every declared gate passed
+  [ -f "$td/report/g3-approved" ] || die "no human approval record"
+  twd="$(task_wd)"
+  rec="$twd/decisions/$(date +%Y-%m-%d)-$name.md"
+  mkdir -p "$twd/decisions"
+  pipeline=$( [ -f "$td/report/pipeline" ] && cat "$td/report/pipeline" || echo full )
+  verdict=$(grep -iE '^VERDICT:' "$td/report/review.md" 2>/dev/null | tail -1 || echo "VERDICT: (no review)")
+  read -r cost agent_s <<EOF2
+$(python3 -c "
+import json, sys
+c = t = 0
+for l in open(sys.argv[1]):
+    if not l.strip(): continue
+    d = json.loads(l)
+    c += d.get('cost_usd') or 0
+    t += d.get('duration_ms') or 0
+print(round(c, 2), t // 1000)" "$td/report/events.jsonl" 2>/dev/null || echo "n/a n/a")
+EOF2
+  dstat=$(git -C "$twd" diff HEAD --stat 2>/dev/null | tail -1 | sed 's/^ *//')
+  {
+    echo "# Decision record — $name"
+    echo
+    echo "- Date: $(date +%Y-%m-%d)"
+    echo "- Pipeline: $pipeline"
+    echo "- Review: $verdict"
+    echo "- Approved: $(cat "$td/report/g3-approved")"
+    echo "- Gates: $(cd "$td/report" && for f in *.pass; do [ -e "$f" ] && printf '%s ' "${f%.pass}"; done)"
+    echo "- Diff: ${dstat:-n/a}"
+    echo "- Agent cost: \$$cost"
+    echo "- Agent time: ${agent_s}s"
+    echo
+    echo "## Spec"
+    echo
+    sed -n '/^## Problem/,$p' "$td/SPEC.md"
+  } > "$rec"
+  if [ "$twd" != "$root" ]; then
+    # The worktree must be ON task/$name — a detached or switched HEAD (e.g.
+    # from a git-UI branch checkout) would make us merge the wrong ref and
+    # lose the uncommitted work silently.
+    cur=$(git -C "$twd" symbolic-ref -q --short HEAD || true)
+    [ "$cur" = "task/$name" ] \
+      || die "merge: worktree HEAD is '${cur:-detached}', not task/$name — your work is safe but unmergeable. Reattach: git -C $twd checkout task/$name"
+    # Worktree flow: task metadata rides into history, commit on the task
+    # branch, merge into the user's branch, clean up the sandbox.
+    mkdir -p "$twd/.tasks"
+    cp -R "$td" "$twd/.tasks/"
+    git -C "$twd" add -A
+    git -C "$twd" commit -q -m "task($name): merge via plumb — gates G0–G3 passed"
+    # The branch now carries .tasks/<name> (copied from root moments ago);
+    # the root's untracked copy would block the merge — the merge restores it tracked.
+    rm -rf "$td"
+    git -C "$root" merge -q --no-ff "task/$name" -m "task($name): merge via plumb — gates G0–G3 passed" \
+      || die "merge conflict integrating task/$name — resolve in $root (worktree kept at $twd)"
+    git -C "$root" worktree remove "$twd" >/dev/null 2>&1 || true
+    git -C "$root" branch -q -d "task/$name" >/dev/null 2>&1 || true
+  else
+    git -C "$root" add -A
+    git -C "$root" commit -q -m "task($name): merge via plumb — gates G0–G3 passed"
+  fi
+  rec="$root/decisions/$(basename "$rec")"
+  info "merged $(git -C "$root" rev-parse --short HEAD); decision record: decisions/$(basename "$rec")"
+  # Vault writeback (build step 6): automatic when PLUMB_VAULT points at a
+  # directory (your Obsidian vault); the in-repo decisions/ stays canonical.
+  if [ -n "${PLUMB_VAULT:-}" ] && [ -d "$PLUMB_VAULT" ]; then
+    rname="$(basename "$root")"
+    vdir="$PLUMB_VAULT/plumb/$rname"
+    mkdir -p "$vdir"
+    # Hub note per repo + previous-record link: records cluster and chain
+    # in Obsidian's graph instead of floating unlinked.
+    [ -f "$vdir/$rname.md" ] || printf -- '---\ntags: [plumb, repo-hub]\n---\n\n# %s — plumb decision records\n' "$rname" > "$vdir/$rname.md"
+    prev=$(cd "$vdir" && for f in *.md; do
+             [ "$f" = "$rname.md" ] && continue
+             [ "$f" = "$(basename "$rec")" ] && continue
+             echo "${f%.md}"
+           done | sort | tail -1)
+    {
+      echo "---"
+      echo "date: $(date +%Y-%m-%d)"
+      echo "repo: $rname"
+      echo "task: $name"
+      echo "commit: $(git -C "$root" rev-parse --short HEAD)"
+      echo "tags: [plumb, decision-record]"
+      echo "---"
+      echo
+      if [ -n "$prev" ]; then echo "[[$rname]] · previous: [[$prev]]"
+      else echo "[[$rname]]"; fi
+      echo
+      cat "$rec"
+    } > "$vdir/$(basename "$rec")"
+    info "vault: $vdir/$(basename "$rec")"
+  elif [ -n "${PLUMB_VAULT:-}" ]; then
+    info "PLUMB_VAULT is set but not a directory — vault writeback skipped"
+  fi
+}
+
 case "$cmd" in
   init)
     root="$(repo_root "${1:-.}")"
@@ -213,6 +317,41 @@ case "$cmd" in
     [ -f "$root/DIRECTION.md" ]  || cp "$PLUMB_HOME/templates/DIRECTION.md" "$root/DIRECTION.md"
     [ -f "$root/.plumb.toml" ] || cp "$PLUMB_HOME/templates/plumb.toml" "$root/.plumb.toml"
     info "initialized $root (.tasks/, decisions/, AGENTS.md + CLAUDE.md symlink, DIRECTION.md, .plumb.toml)"
+    # Baseline ratchet (P8): record any discovered check plumb hasn't already
+    # baselined — first init and later additions (a new lint script) both
+    # land here, per-check, without disturbing entries already recorded.
+    new_entries=""
+    while IFS= read -r c; do
+      [ -n "$c" ] || continue
+      key=$(sanitize_check_key "$c")
+      [ -n "$(cfg "$root" "${key}_lines" "")" ] && continue
+      clog="$(mktemp "${TMPDIR:-/tmp}/plumb-baseline.XXXXXX")"
+      (cd "$root" && eval "$c") > "$clog" 2>&1 || true
+      read -r blines bcov <<EOF2
+$(check_metrics "$clog")
+EOF2
+      rm -f "$clog"
+      info "baseline: $c — $blines line(s)${bcov:+, ${bcov}% coverage}"
+      new_entries="$new_entries${key}_lines = $blines   # $c
+"
+      [ -n "$bcov" ] && new_entries="$new_entries${key}_coverage = $bcov   # $c
+"
+    done <<EOF3
+$(discover_checks "$root" | awk '!seen[$0]++')
+EOF3
+    if [ -n "$new_entries" ]; then
+      grep -qE '^\[baseline\]' "$root/.plumb.toml" 2>/dev/null || {
+        echo
+        echo "[baseline]"
+        echo "# recorded by 'plumb init' — the ratchet-brake: values only"
+        echo "# ever decrease (coverage only ever increases), and a"
+        echo "# widened value is only ever a reviewable commit on its"
+        echo "# own (PLUMBLINE-PLAN.md P8). Do not hand-edit an existing"
+        echo "# value; delete an entry and re-run 'plumb init' to"
+        echo "# re-baseline it."
+      } >> "$root/.plumb.toml"
+      printf '%s' "$new_entries" >> "$root/.plumb.toml"
+    fi
     info "commit this scaffolding before starting tasks — untracked files fail G2's scope check"
     ;;
   spec)
@@ -281,6 +420,10 @@ case "$cmd" in
       info "worktree: $wt (branch task/$name) — your checkout stays untouched"
     fi
     bootstrap_wt "$wt"
+    # Sandbox harvest (P7): read from $root, the metadata root — a worktree's
+    # checked-out .plumb.toml may lag the real one (same reasoning as G2's budget read).
+    PLUMB_SANDBOX_DOMAINS="$(cfg "$root" sandbox_allowed_domains "")"
+    export PLUMB_SANDBOX_DOMAINS
     # Isolation leak guard: an agent can write outside its worktree (worktrees
     # isolate, they don't confine). Snapshot main before/after; new non-metadata
     # changes in main mean the agent escaped to it — refuse rather than gate a
@@ -344,97 +487,98 @@ Pull that work into the worktree with 'plumb adopt $name', then re-gate. (TROUBL
     ;;
   merge)
     need_task "${1:-}"
-    for g in $GATES; do require_pass "$g"; done   # merge means EVERY gate passed
-    [ -f "$td/report/g3-approved" ] || die "no human approval record"
-    twd="$(task_wd)"
-    rec="$twd/decisions/$(date +%Y-%m-%d)-$name.md"
-    mkdir -p "$twd/decisions"
-    verdict=$(grep -iE '^VERDICT:' "$td/report/review.md" 2>/dev/null | tail -1 || echo "VERDICT: (no review)")
-    read -r cost agent_s <<EOF2
-$(python3 -c "
-import json, sys
-c = t = 0
-for l in open(sys.argv[1]):
-    if not l.strip(): continue
-    d = json.loads(l)
-    c += d.get('cost_usd') or 0
-    t += d.get('duration_ms') or 0
-print(round(c, 2), t // 1000)" "$td/report/events.jsonl" 2>/dev/null || echo "n/a n/a")
+    do_merge
+    ;;
+  fix)
+    name="${1:-}"; [ -n "$name" ] || die "usage: plumb fix <task-name>"
+    root="$(repo_root .)"
+    td="$root/.tasks/$name"
+    merged=$(git -C "$root" log --oneline -1 --grep "task($name): merge via plumb" 2>/dev/null || true)
+    [ -z "$merged" ] || die "fix: task '$name' was already merged ($merged) — pick a new task name"
+    if [ -d "$td" ]; then
+      pl=$( [ -f "$td/report/pipeline" ] && cat "$td/report/pipeline" || echo "")
+      [ "$pl" = "fix" ] \
+        || die "fix: '$name' already exists and is not a 'fix' task — pick a different name, or drive it through 'plumb plan/implement/review' instead"
+    fi
+    mkdir -p "$td/report"
+    echo fix > "$td/report/pipeline"
+
+    # AC2 (P13) — proportionate: one product file, forty lines. Bigger belongs
+    # in the full pipeline, where a plan and a fresh-context reviewer see it.
+    changed=$(git -C "$root" status --porcelain -uall \
+              | sed -e 's/^..[[:space:]]*//' -e 's/.* -> //' -e 's/^"//' -e 's/"$//' \
+              | grep -vE '^(\.tasks/|decisions/|\.plumb\.toml$|\.harness\.toml$)' || true)
+    [ -n "$changed" ] || die "fix: nothing uncommitted in $root to gate"
+    pfiles=""
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      [ -n "$(lockfile_manifest "$f")" ] && continue
+      case "$f" in *.md) continue ;; esac
+      is_test_file "$f" && continue
+      pfiles="$pfiles$f
+"
+    done <<EOF
+$changed
+EOF
+    nfiles=$(printf '%s' "$pfiles" | grep -c . || true)
+    [ "$nfiles" -le 1 ] \
+      || die "fix: touches $nfiles product files ($(printf '%s' "$pfiles" | tr '\n' ' ')) — fix is for a single file; use the full pipeline for more"
+    read -r padds _ _ _ <<EOF2
+$(diff_adds "$root")
 EOF2
-    dstat=$(git -C "$twd" diff HEAD --stat 2>/dev/null | tail -1 | sed 's/^ *//')
+    [ "$padds" -le 40 ] \
+      || die "fix: $padds product lines changed — fix caps at 40; use the full pipeline for anything bigger"
+
+    # G2 reads Scope from PLAN.md unmodified (AC5) — a minimal plan lists
+    # every changed file so the scope check has something real to check
+    # against, without ever running the planner or G1.
+    [ -f "$td/SPEC.md" ] || {
+      echo "# SPEC — $name (plumb fix — no spec/plan/review phase, PLUMBLINE-PLAN.md P13)"
+      echo
+      echo "Status: n/a (fix pipeline — G0 is not part of its declared gate set)"
+      echo
+      echo "## Problem"
+      echo "Hand-authored fix, gated by G2 (repo checks, budget, scope) and G3 (human read) only."
+      echo
+      echo "## Acceptance Criteria"
+      echo "- [ ] G2 passes (repo's own lint/typecheck/tests; ≤ 40 product lines; single file)"
+      echo "- [ ] G3 approved"
+    } > "$td/SPEC.md"
     {
-      echo "# Decision record — $name"
+      echo "# PLAN — $name (plumb fix — no plan phase)"
       echo
-      echo "- Date: $(date +%Y-%m-%d)"
-      echo "- Review: $verdict"
-      echo "- Approved: $(cat "$td/report/g3-approved")"
-      echo "- Gates: $(cd "$td/report" && for f in *.pass; do [ -e "$f" ] && printf '%s ' "${f%.pass}"; done)"
-      echo "- Diff: ${dstat:-n/a}"
-      echo "- Agent cost: \$$cost"
-      echo "- Agent time: ${agent_s}s"
-      echo
-      echo "## Spec"
-      echo
-      sed -n '/^## Problem/,$p' "$td/SPEC.md"
-    } > "$rec"
-    if [ "$twd" != "$root" ]; then
-      # The worktree must be ON task/$name — a detached or switched HEAD (e.g.
-      # from a git-UI branch checkout) would make us merge the wrong ref and
-      # lose the uncommitted work silently.
-      cur=$(git -C "$twd" symbolic-ref -q --short HEAD || true)
-      [ "$cur" = "task/$name" ] \
-        || die "merge: worktree HEAD is '${cur:-detached}', not task/$name — your work is safe but unmergeable. Reattach: git -C $twd checkout task/$name"
-      # Worktree flow: task metadata rides into history, commit on the task
-      # branch, merge into the user's branch, clean up the sandbox.
-      mkdir -p "$twd/.tasks"
-      cp -R "$td" "$twd/.tasks/"
-      git -C "$twd" add -A
-      git -C "$twd" commit -q -m "task($name): merge via plumb — gates G0–G3 passed"
-      # The branch now carries .tasks/<name> (copied from root moments ago);
-      # the root's untracked copy would block the merge — the merge restores it tracked.
-      rm -rf "$td"
-      git -C "$root" merge -q --no-ff "task/$name" -m "task($name): merge via plumb — gates G0–G3 passed" \
-        || die "merge conflict integrating task/$name — resolve in $root (worktree kept at $twd)"
-      git -C "$root" worktree remove "$twd" >/dev/null 2>&1 || true
-      git -C "$root" branch -q -d "task/$name" >/dev/null 2>&1 || true
-    else
-      git -C "$root" add -A
-      git -C "$root" commit -q -m "task($name): merge via plumb — gates G0–G3 passed"
-    fi
-    rec="$root/decisions/$(basename "$rec")"
-    info "merged $(git -C "$root" rev-parse --short HEAD); decision record: decisions/$(basename "$rec")"
-    # Vault writeback (build step 6): automatic when PLUMB_VAULT points at a
-    # directory (your Obsidian vault); the in-repo decisions/ stays canonical.
-    if [ -n "${PLUMB_VAULT:-}" ] && [ -d "$PLUMB_VAULT" ]; then
-      rname="$(basename "$root")"
-      vdir="$PLUMB_VAULT/plumb/$rname"
-      mkdir -p "$vdir"
-      # Hub note per repo + previous-record link: records cluster and chain
-      # in Obsidian's graph instead of floating unlinked.
-      [ -f "$vdir/$rname.md" ] || printf -- '---\ntags: [plumb, repo-hub]\n---\n\n# %s — plumb decision records\n' "$rname" > "$vdir/$rname.md"
-      prev=$(cd "$vdir" && for f in *.md; do
-               [ "$f" = "$rname.md" ] && continue
-               [ "$f" = "$(basename "$rec")" ] && continue
-               echo "${f%.md}"
-             done | sort | tail -1)
-      {
-        echo "---"
-        echo "date: $(date +%Y-%m-%d)"
-        echo "repo: $rname"
-        echo "task: $name"
-        echo "commit: $(git -C "$root" rev-parse --short HEAD)"
-        echo "tags: [plumb, decision-record]"
-        echo "---"
-        echo
-        if [ -n "$prev" ]; then echo "[[$rname]] · previous: [[$prev]]"
-        else echo "[[$rname]]"; fi
-        echo
-        cat "$rec"
-      } > "$vdir/$(basename "$rec")"
-      info "vault: $vdir/$(basename "$rec")"
-    elif [ -n "${PLUMB_VAULT:-}" ]; then
-      info "PLUMB_VAULT is set but not a directory — vault writeback skipped"
-    fi
+      echo "## Task: $name"
+      echo "Scope:"
+      printf '%s\n' "$changed" | sed 's/^/- /'
+      echo "Symbols:"
+      echo "Steps:"
+      echo "- hand-authored fix; gated by G2 + G3 only"
+    } > "$td/PLAN.md"
+
+    # AC1/AC5 (P13) — the fix pipeline's declared gate set is {G2, G3}.
+    # g3-human.sh stays byte-identical and hard-requires g0/g1/g2.5 pass
+    # markers; since this pipeline excludes those gates by design rather than
+    # bypassing them, that exclusion is recorded plainly, not hidden as a pass.
+    for g in g0 g1 g2.5; do
+      printf 'exempt: pipeline=fix (P13, PLUMBLINE-PLAN.md) — this pipeline does not include gate %s\n' "$g" \
+        > "$td/report/$g.pass"
+    done
+    run_gate g2
+    run_gate g3
+    do_merge
+    ;;
+  run)
+    # Sequencing only (S4 "Now" item 3): the full gate set, typed once. Pure
+    # delegation to the existing subcommands — no gate or task logic lives
+    # here, so plan/implement/review/approve/merge behave identically whether
+    # typed by hand or driven through `run` (AC2, AC4).
+    name="${1:-}"; [ -n "$name" ] || die "usage: plumb run <task-name>"
+    for phase in plan implement review approve merge; do
+      info "run: $phase $name"
+      "$PLUMB_HOME/bin/plumb" "$phase" "$name" \
+        || die "run: '$phase' failed — fix it, then resume with: plumb $phase $name"
+    done
+    info "run: $name merged"
     ;;
   gate)
     g="${1:-}"; [ -n "$g" ] || die "usage: plumb gate <g0|g1|g2|g2.5|g3> <task>"
@@ -483,8 +627,16 @@ EOF2
   status)
     need_task "${1:-}"
     echo "task: $name"
+    echo "  pipeline: $( [ -f "$td/report/pipeline" ] && cat "$td/report/pipeline" || echo full)"
     for g in $GATES; do
-      if [ -f "$td/report/$g.pass" ]; then echo "  $g   ✓ pass"; else echo "  $g   · pending"; fi
+      f="$td/report/$g.pass"
+      if [ ! -f "$f" ]; then
+        echo "  $g   · pending"
+      elif head -1 "$f" 2>/dev/null | grep -q '^exempt:'; then
+        echo "  $g   · exempt ($(head -1 "$f" | sed 's/^exempt: //'))"
+      else
+        echo "  $g   ✓ pass"
+      fi
     done
     [ -d "$(wt_path)" ] && echo "  worktree: $(wt_path) (branch task/$name)"
     ;;
@@ -543,10 +695,17 @@ EOF2
     case "$a" in
       claude)
         if command -v claude >/dev/null 2>&1; then ck ok "claude CLI"
-        else ck fail "claude CLI" "not on PATH"; fi ;;
+        else ck fail "claude CLI" "not on PATH"; fi
+        sb=$(sandbox_status)
+        case "$sb" in
+          enabled)     ck ok   "sandbox" "enabled — implementer confined to its worktree, network denied outside sandbox_allowed_domains" ;;
+          disabled)    ck warn "sandbox" "disabled (PLUMB_SANDBOX=off) — implementer runs unconfined" ;;
+          unavailable) ck warn "sandbox" "unavailable on this machine (missing bubblewrap/socat, or an unsupported platform) — implementer runs unconfined" ;;
+        esac ;;
       kiro)
         if command -v kiro-cli >/dev/null 2>&1 || command -v kiro >/dev/null 2>&1 || [ -x "${KIRO_BIN:-/nonexistent}" ]; then ck ok "kiro CLI"
-        else ck fail "kiro CLI" "not on PATH (set KIRO_BIN to override)"; fi ;;
+        else ck fail "kiro CLI" "not on PATH (set KIRO_BIN to override)"; fi
+        ck warn "sandbox" "kiro has no native sandbox equivalent — its command allowlists are containment, not confinement (TROUBLESHOOTING.md)" ;;
     esac
     exit "$fails"
     ;;
@@ -576,11 +735,11 @@ EOF
     echo "tests:   $(hn "$t")"
     echo "docs:    $(hn "$d") — *.md"
     echo "total:   $(hn "$((p + t + d))")"
-    read -r ap at ad <<EOF2
+    read -r ap at adoc adel <<EOF2
 $(diff_adds "$root")
 EOF2
-    if [ "$((ap + at + ad))" -gt 0 ]; then
-      echo "uncommitted: +$(fmt_n "$ap") product, +$(fmt_n "$at") tests, -$(fmt_n "$ad") deleted — what G2's budget will see"
+    if [ "$((ap + at + adoc + adel))" -gt 0 ]; then
+      echo "uncommitted: +$(fmt_n "$ap") product, +$(fmt_n "$at") tests, +$(fmt_n "$adoc") docs, -$(fmt_n "$adel") deleted — what G2's budget will see"
     fi
     if [ "$root" = "$PLUMB_HOME" ]; then
       b=$(cat "$PLUMB_HOME"/bin/plumb "$PLUMB_HOME"/lib/*.sh "$PLUMB_HOME"/lib/*.py \

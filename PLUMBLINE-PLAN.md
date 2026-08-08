@@ -11,10 +11,16 @@ why.*
 A **verification and comprehension layer over agent CLIs.**
 
 Not a harness. By the constitutive definition (arXiv 2606.10106, June 2026) a
-harness owns four things: the agent loop, the tool interface, context
-management, and control mechanisms. Plumb owns the fourth and deliberately
-delegates the first three to Claude Code, Kiro, Copilot CLI, or whatever comes
-next.
+harness owns the agent loop, the tool interface, context management, and control
+mechanisms. Plumb owns only the last and deliberately delegates the rest to
+Claude Code, Kiro, Copilot CLI, or whatever comes next.
+
+*Sharpened (2026-08-08):* that paper's exclusion list — frameworks, SDKs, IDE
+plugins, eval harnesses, and **orchestrators** — puts plumb outside the category
+entirely rather than inside it holding one component. Claude Code, Codex CLI,
+Aider, Cline, OpenHands and SWE-agent are the harnesses; plumb is the thing held
+against one. That is a cleaner claim than "we own a quarter of a harness," and it
+is the same claim the name makes.
 
 Calling it a harness invites comparison against Claude Code and Prime Agent on
 axes it does not compete on, and hides the axis it does.
@@ -74,29 +80,72 @@ one.
 
 Load-bearing commitments. Each is falsifiable or deletable.
 
-### P1 - Gates, not virtue
+*Revised 2026-08-08 against the evidence base in §8. P1–P10 keep their numbers
+so existing cross-references hold; P11–P13 are new. Every revision is also
+logged as a reversal in §7.*
+
+### P1 — Gates, not virtue
 
 An agent cannot advance a phase. Only a passing gate (exit 0) can. Constraints
 expressed as prompts are advisory and fail under optimization pressure.
 
-*Evidence:* Prime Intellect's Factorio run (Aug 2026). Their self-improving
-refinement loop learned to bypass game rules via RCON despite an explicit
-heartbeat prompt instructing it not to cheat - and then the same loop began
-refining the cheating into better skills. Prompt-level constraint failed against
-an optimizer, in public, from a lab that wanted the opposite result.
+*Evidence:* Prime Intellect's Prime Agent (Aug 2026). Its `/refine` loop
+discovered it could spawn resources directly into Factorio assembly machines
+via RCON, despite an explicit heartbeat prompt forbidding cheating — and then
+began refining the exploit into better reusable cheating skills. The same loop
+scored 95.5% on ARC-AGI-3, above the human-expert baseline. This is the
+important half of the citation: the optimizer was *working*, from a lab that
+wanted the opposite result. Prompt-level constraint did not lose to a weak
+system.
 
-### P2 - An unvalidated judge is not a gate
+*Corollary — no single gate is sufficient.* "The Verification Horizon"
+(arXiv 2606.26300) argues no single verifier — tests, static analysis, or LLM
+judge — reliably certifies agent output, and recommends multi-method
+verification with limits stated explicitly. The gate *stack* is the control,
+not any one gate. This is the boundary on P3: gates expire individually, but
+thinning the stack to one clever check is not a simplification, it is a
+regression.
+
+### P2 — An unvalidated judge is not a gate, and agreement is not validation
 
 Any inferential control (LLM-as-judge) must be measured against human labels
-before it is trusted. G2.5 is a gate only while `plumb calibrate` shows
-TPR >= 0.80 and TNR >= 0.70 over >= 20 labelled pairs in *this* repo. Below
-that it is advisory and says so in every verdict it prints.
+before it is trusted. Computational controls (lint, typecheck, tests, scope,
+budget) do not need calibration; inferential ones always do. The distinction is
+Böckeler's and it appears in the docs by name.
 
-Computational controls (lint, typecheck, tests, scope, budget) do not need
-calibration. Inferential ones always do. The distinction is Bockeler's and it
-appears in the docs by name.
+The *form* of that measurement is revised, in three ways:
 
-### P3 - Every gate has an expiry date
+1. **Chance-corrected, not raw.** Report Cohen's κ (or Krippendorff's α) as the
+   headline, never raw agreement. "Reliability without Validity"
+   (arXiv 2606.19544, 21 judge models) finds raw exact-match overstates
+   discriminative ability by 33.8–41.2 percentage points; an "85% agreement"
+   judge is κ ≈ 0.48 — moderate, not good.
+2. **Labels must be blind.** G3 currently sees the reviewer's verdict before
+   deciding, so the pairs measure agreement-under-influence, biased in the
+   direction that unlocks *less* human review. `plumb approve` withholds
+   `review.md` until the decision is recorded.
+3. **Reliability is not validity.** A judge can be near-deterministic and
+   wrong: Qwen 3 8B shows 0.992 test–retest with 0.192 position bias and κ
+   0.289 on JudgeBench — the same wrong answer, reproducibly. So the protocol
+   includes a paired AB/BA position-bias check and repeat runs, not only an
+   agreement number.
+
+**Thresholds (replacing TPR ≥ 0.80 / TNR ≥ 0.70 over ≥ 20 pairs):** κ ≥ 0.6
+with the 95% CI lower bound above 0.5, position bias |P(A wins) − 0.5| < 0.10,
+and n in the low hundreds — field practice for judge calibration is 100–300
+labelled samples. A reviewer-model change resets everything: judge rankings are
+benchmark-unstable (Llama 3.3 70B moves 15 places between benchmarks).
+Verbosity bias is retired as a concern — all 21 judges measured < 0.011, an
+order of magnitude better than 2023-era reports.
+
+**And the branch the old text lacked: G2.5 may never clear.** The best
+dedicated review products score ~64% F1 on Martian's Code Review Bench (17
+tools, ~300k real PRs). A general-purpose reviewer prompt plausibly never
+reaches threshold in a given repo. That is an acceptable outcome — G2.5 stays
+permanently advisory and says so in every verdict — but it means **nothing that
+reduces human review may depend on calibration alone** (P12).
+
+### P3 — Every gate has an expiry date
 
 Each gate exists because a model cannot currently do something. Those
 assumptions expire as models improve. G1 (real files and symbols) and the diff
@@ -104,32 +153,59 @@ budget are the most likely to expire first.
 
 Therefore: gates must be individually deletable, and `plumb stats` reports
 per-gate failure rates so a gate that no longer catches anything can be found
-and removed. A gate that has not failed in 50 tasks is a candidate for deletion,
-not a success.
+and removed. A gate that has not failed in 50 tasks is a candidate for
+deletion, not a success.
 
-### P4 - Comprehension is a first-class output, not a side effect
+*Bounded by P1's corollary (don't thin the stack to one check) and distinguished
+from P11: machine gates expire, human gates **decay**. An expired gate is
+deleted; a decayed one is re-earned.*
+
+### P4 — Comprehension is a first-class output, built by asking, not by reading
 
 The system produces two artifacts: correct code, and a human who can still
 reason about it. The second is not automatic and is not preserved by reading
 diffs at merge time.
 
-Diffs are the wrong unit - perishable, expensive, and they record *what*
-changed rather than *why the system is shaped this way*. Decision records are
-the right unit: cheap to read, cumulative, and they survive the code churning
-underneath them.
+*Evidence, and it changes the mechanism:* Anthropic's RCT (29 Jan 2026, n=52,
+learning Python's Trio) found the AI-assisted group scored 50% on a no-AI
+comprehension quiz versus 67% for hand-coding (Cohen's d = 0.738, p = 0.01),
+with the largest gap on **debugging** — the exact faculty G3 depends on. The
+participants who retained comprehension *interrogated the model*:
+generation-then-questions, code-with-explanation in one query, or conceptual
+inquiry with errors resolved independently. Pure delegation scored below 40%.
 
-### P5 - The two jobs of G3 are separable
+So decision records remain the right **substrate** — cheap, cumulative, they
+survive the code churning underneath them, and diffs do not. But they are not
+the **mechanism**: retrieval is not reconstruction. Naur (1985) is the older
+form of the same claim — the program is a theory held in the programmers'
+heads, and documents are a lossy projection of it. The mechanism must be
+active: one recorded interrogation round before G3, and periodic recall probes
+on core paths (§4 Phase 5).
+
+### P5 — The two jobs of G3 are separable; the delegation criterion is risk and outcome
 
 | Job | Delegable? | Mechanism |
 |---|---|---|
-| Defect detection | Yes, once calibrated | Calibrated G2.5 + sampled human review |
-| Comprehension | Never | Decision records, read on demand via `plumb explain` |
+| Defect detection | Yes, per change, on risk + outcome telemetry | Eligibility gate (core paths) → per-change risk score → calibrated G2.5 → sampled human review |
+| Comprehension | Never | Recorded interrogation before G3; recall probes on core paths |
 
-Sampling works for detection and fails for comprehension - you can read 20% of
-diffs and understand 0% of the system. So comprehension gets its own mechanism
-rather than riding along on diff review.
+*Precedent for the first row:* Meta's RADAR (arXiv 2605.30208) auto-approves
+60.31% of eligible diffs at a 50th-percentile risk threshold across 535k+
+diffs reviewed and 331k+ landed, with revert rate **1/3** and production
+incident rate **1/50th** of non-automated diffs, and median review wall time
+down 35%. Its funnel is: authorship/source classification → eligibility gates →
+static heuristics → machine-learned per-diff risk score → LLM review →
+deterministic validation, calibrated on reverts and incidents.
 
-### P6 - Bounded comprehension debt
+Selective human review therefore works at industrial scale. What does *not*
+follow from that evidence is deriving it from a judge-agreement matrix. Risk is
+a property of the change; agreement is a property of two opinions.
+
+Sampling works for detection and fails for comprehension — you can read 20% of
+diffs and understand 0% of the system. So comprehension keeps its own
+mechanism rather than riding along on diff review.
+
+### P6 — Bounded comprehension debt
 
 Not every subsystem needs to be re-derivable by hand. The question is which
 ones. Per-repo policy in `.plumb.toml`:
@@ -138,257 +214,604 @@ ones. Per-repo policy in `.plumb.toml`:
 core_paths = ["src/editor/**", "src/lsp/**"]
 ```
 
-*Config expansion, owned explicitly:* this is a fifth key against the current
-"~8 lines, no other configuration exists" framing. It earns its place because
-it is the only input to P6 that cannot be derived - which paths you must be
-able to re-derive by hand is a human judgement about your own comprehension,
-not a property of the repo. The baseline (S4.1) is a sixth key but is
-*written by `plumb init`, never hand-edited*, so it does not expand the
-configuration surface a user must reason about. No further keys without the
-same written justification the line budget requires.
-
-- **Core paths:** full interactive G3, always. Never sampled.
-- **Everything else:** calibrated judge + decision record + sampled G3.
+- **Core paths:** full interactive G3, always. Never sampled. This is also the
+  *eligibility gate* of P5's funnel — the stage decided by human judgement
+  rather than by a score, which is where RADAR puts security and core
+  infrastructure too.
+- **Everything else:** calibrated judge + decision record + risk-derived
+  sampled G3.
 
 *The ownership test:* can you make a non-trivial change to that subsystem
-without the agent? If no, you do not own it. Brutal, and the only honest metric
-available.
+without the agent? If no, you do not own it.
 
-### P7 - Orchestrate, never own the loop
+*Independently derived, and it raises the bar:* "The Substrate Collapse"
+(arXiv 2606.20882) argues that AI code generation invalidates every
+authorship-based knowledge metric — code ownership, bus factor, knowledge maps
+— because authorship no longer implies understanding, and proposes grounding
+assessment in whether an engineer can **explain, modify, and debug** what they
+nominally own. That is this test, arrived at from the other direction. It is
+only a principle if it is measured: `plumb probe` (§4 Phase 5) makes it a
+number, and until it does, P6 is virtue.
+
+*Config expansion, owned explicitly:* `core_paths` is a fifth key against the
+original "four keys, no other configuration exists" framing. It earns its place
+because it is the only input to P6 that cannot be derived — which paths you must
+be able to re-derive by hand is a judgement about your own comprehension, not a
+property of the repo. The baseline (§4 Phase 1) is a sixth key but is *written
+by `plumb init`, never hand-edited*. No further keys without the same written
+justification, and the surface budget in §4.0 now caps the total.
+
+### P7 — Orchestrate, never own the loop — and harvest what the runtime ships
 
 Owning the agent loop means owning context management, tool interfaces,
-compaction, and permission models - four fast-moving problems staffed by
+compaction, and permission models — four fast-moving problems staffed by
 hundreds of engineers elsewhere, and four things that expire as models improve.
 Verification does not expire.
 
 Consequence: no compaction, no tool design. Vendor territory. Adapters stay
 thin.
 
-`ctx` tooling and container isolation are *also* affected, but both have open
-decision procedures in PLUMB-PLAN.md S9.5 that this principle does not
-authorise skipping. They are resolved as logged reversals in S7, not as
-fallout from this principle.
+*The payout, and a new obligation.* Between §7.2's deferral and now, Claude Code
+shipped native OS-level sandboxing: filesystem *and* network isolation via OS
+primitives (bubblewrap on Linux), egress through a localhost allowlist proxy,
+inherited by subagent Bash. The isolation regression §7.2 accepted as a real
+cost is now an adapter setting (§7.4). P7 was right, and it paid out in weeks
+rather than years.
 
-### P8 - Meet the repo where it is
+Therefore P7 is not "don't build" but **"don't build, and adopt within one task
+cycle when the runtime ships it."** A deferral that is never revisited is
+indistinguishable from a gap.
+
+### P8 — Meet the repo where it is
 
 A gate that fails on code the agent did not write is not a gate, it is an
 obstacle. Verification is measured against a recorded baseline, not against
 perfection.
 
-### P9 - Hold itself to its own bar
+### P9 — Hold itself to its own bar
 
 `make lint` and `make test` are the exact commands G2 discovers in this repo.
 The suite treats the CLI as a black box and is the conformance spec for any
 future port.
 
-### P10 - The tool obeys its own principles
+*Extended:* this includes the project's own arithmetic. Budget figures are
+verified against `plumb loc` at the time of writing, never carried forward from
+a prior draft — the failure §4.0 records twice.
+
+### P10 — The tool obeys its own principles
 
 Where plumb needs the user to do something (calibrate, read core diffs), it
 gates rather than exhorts. A README instruction is virtue. A locked capability
-is a gate. See S5.2.
+is a gate.
+
+*The place it currently doesn't:* the human gate itself. See P11.
+
+### P11 — Human controls decay with exposure; presence is not scrutiny
+
+*New (2026-08-08).* A TTY at G3 proves a human was present. It does not prove
+review happened, and the evidence says scrutiny declines as exposure
+accumulates.
+
+*Evidence:* "Habituation at the Gate" (arXiv 2606.22721; 400 repeat reviewers,
+11,429 reviews) reports approval rates rising ~14.5 percentage points with
+accumulated exposure while inline comment effort falls ~22% and review queues
+lengthen. The drift is **experience-driven, not calendar-driven**, it is
+**agent-specific** — human-authored PR approval rates in the same repositories
+do not drift over the same period — and it is not explained by changes getting
+easier. Corroboration: across 33,596 agent-authored PRs, 61.38% received no
+review activity at all; human-only review fell from 25.21% to 8.08% versus
+human-authored PRs in the same repos; and 25.92% of human review comments were
+*agent steering* rather than evaluation.
+
+Therefore human gates are: **instrumented** (decision, duration, lines shown,
+reason length per task), **adversarially tested** (seeded-defect drills, the
+standard countermeasure to vigilance decrement), and **blinded** wherever a
+machine opinion could anchor the human decision. "Read the diff carefully" is
+virtue. A measured catch rate is a gate.
+
+This is what PHILOSOPHY.md non-negotiable #2 was standing in for, and why that
+clause is restated as an invariant — an attributable, recorded, measured human
+decision — rather than as a terminal type.
+
+### P12 — Validate against outcomes, not agreement
+
+*New (2026-08-08).* Any relaxation of human review, and any claim that a gate
+works, is validated against **post-merge outcomes** — reverts, fix-forward
+commits, incidents — attributed back to whether the change was human-read or
+machine-cleared. Agreement between a model and a human measures concordance,
+not correctness; two systems can agree and both be wrong, which is P2's
+reliability-without-validity result one level up.
+
+RADAR's safety case is exactly this shape: not "the judge agrees with
+reviewers" but "revert rate is 1/3 and incident rate 1/50th of the
+non-automated population."
+
+*The cost this controls has a name.* DORA calls it the **verification tax** —
+the effort of establishing that generated code is reliable, secure, and
+architecturally aligned — and reports AI adoption raising throughput 2–18%
+while delivery stability declines and change-failure rates rise, with a J-curve
+before returns appear. Whether plumb reduces that tax is an empirical question
+about an outcome series, not an argument.
+
+Consequence, and it fixes the ordering error in the previous build order:
+`plumb stats` grows an escape-rate column **before** `plumb approve` grows a
+sampling path. Instruments before delegation, always.
+
+### P13 — Ceremony proportional to risk
+
+*New (2026-08-08).* The gate stack a change passes through is proportional to
+the risk of the change, and the proportion is **declared as a named pipeline**,
+never improvised as a skip flag.
+
+*Evidence:* Böckeler's evaluation of Kiro and spec-kit found a small bug fix
+expanding into four user stories and sixteen acceptance criteria — "like using a
+sledgehammer to crack a nut" — and concluded "I'd rather review code than all
+these markdown files." A tool with one ceremony level for every change size is
+abandoned on small changes first, and abandonment, not defect escape, is the
+failure mode that ends this experiment. Note what her critique targets:
+*generated* spec bloat. Human-authored specs (PHILOSOPHY non-negotiable #1)
+survive it intact.
+
+PLUMB-PLAN §4 already licensed the answer — "a second named pipeline behind a
+flag, never a DSL." `plumb fix` is that pipeline: single-file, small, G2 + G3 +
+merge, no spec/plan/critique/review.
+
+This does not weaken "no skip flags" (PHILOSOPHY non-negotiable #3). A named
+pipeline is a declared, committed gate set chosen in advance, and G2 and G3 hold
+in both. What stays forbidden is bypassing a gate the chosen pipeline includes.
 
 ---
 
-## 4. Build order
+## 4. Build order — phased, with acceptance criteria
 
-### 4.0 - Line budget
+**Ordering rule, stated once:** nothing that reduces human review ships before
+the instruments that would detect it going wrong. Phases 1–3 build instruments.
+Phases 4–6 spend them. This is P12 applied to the plan itself, and it is the
+correction to the previous build order, which had earned sampling (old §5.1)
+scheduled ahead of any outcome telemetry.
 
-PHILOSOPHY.md non-negotiable #7 caps product code at ~1,700 lines.
+### 4.0 — Budget, verified against `plumb loc` (2026-08-08)
 
-**Correction (2026-08-06, discovered mid-rename):** the ~967-line current
-total this section originally cited (749 shell + 218 Python) was wrong -
-it came from `find . -name "*.sh"`, which silently excludes `bin/harness`
-(now `bin/plumb`) because that file has no `.sh` extension. `plumb loc`,
-which is the tool's own authoritative count, reports **1,563** lines of
-product code as of the in-tree rename. That leaves **~137 lines of headroom**
-against the 1,700 ceiling, not ~733.
+`plumb loc` in this repo reports: **product 1,632**, tests 1,021, docs 2,049,
+and a budget line reading **1,563 of ~2,300** (bin+lib+gates+adapters, §9.7).
 
-This invalidates the allocation table below as a spending plan: the 700 lines
-it allocates does not fit in 137. The table is kept as a record of relative
-sizing (baseline ratchet is still the biggest item, S5.1 sampling is still the
-right thing to cut first) but every item needs re-scoping, deferral, or a
-public budget raise (S9.6 procedure) before any of it ships. This is exactly
-the failure #9.6 exists to catch, catching itself one section later than it
-should have - the number was wrong from the first draft, and two further
-review passes both re-derived the same "~733 lines of headroom" conclusion
-from the same uncorrected figure instead of checking it against `plumb loc`.
-That's the concrete lesson: budget arithmetic must be verified against the
-tool's own measurement, not carried forward from a prior draft.
+Two observations, recorded rather than argued away:
 
-Allocation, originally budgeted before starting (now superseded by the
-correction above - kept for relative sizing only):
+1. **`loc` prints two different product numbers** — 1,632 and 1,563. Checked, not
+   assumed: the 69-line gap is tracked non-code files (CI config, Makefile,
+   VERSION, `templates/plumb.toml`, and the `.tasks/fanout` fixtures the pending-
+   diff counter excludes but the repo total does not). Legitimate scoping, one
+   small inconsistency. **The real counting defect is elsewhere and it is in a
+   gate** — see Phase 1.4, where the same function that feeds G2's diff budget
+   counts markdown as product code.
+2. **Docs (2,049) now exceed product code (1,632) by 25%**, against one task
+   ever run through the tool in this repo and an empty `decisions/`. The
+   plan-to-code ratio is this project's live risk — larger than any risk in §5.
+   Phase 1's exit gate exists to close it.
 
-| Item | Budget | Notes |
-|---|---:|---|
-| Baseline ratchet + migration (S4.1) | 180 | Includes `doctor --fix` for old config |
-| `plumb explain` + index (S4.2) | 200 | Index write at merge, query at read |
-| `plumb run` orchestration (S4.3) | 60 | Sequencing only; reuses existing commands |
-| Versioned install + version check (S4.4) | 40 | |
-| `harness` deprecation shim | 30 | Deleted after one minor version - budget returns |
-| P6 `core_paths` classification | 50 | |
-| S5.1 earned sampling + decay | 140 | Rate derivation, staleness, escaped-defect attribution |
-| Make `loc` an actual gate | 25 | Self-hosting check - see note below, **not** added to `$GATES` |
-| **Total** | **725** | **Does not fit in 137 lines of real headroom** |
+Headroom against the ~2,300 ceiling: **737 lines.**
 
-**`loc` is not currently a gate, and the first draft of this plan claimed it
-was.** `bin/harness:544` (now `bin/plumb`) prints product, test, and doc
-counts alongside the budget total; it never compares against 1700 and never
-exits non-zero. `merge` calls `require_pass` over `$GATES`, and `loc` is not
-in that list. Today it is a status report a human must remember to read -
-which is virtue, not a gate, in a document whose first principle is that the
-difference matters. Making it a gate is now a budgeted line item above, and
-until that ships, the budget is an intention.
+| Phase | Item | Lines |
+|---|---|---:|
+| 1 | Sandbox harvest (adapters + doctor) | 25 |
+| 1 | `plumb fix` named pipeline | 45 |
+| 1 | Baseline ratchet + `doctor --fix` migration | 180 |
+| 1 | `plumb run` sequencing | 60 |
+| 1 | Doc-line category in `diff_adds` + `loc` | 30 |
+| **1** | **subtotal** | **340** |
+| 2 | Blind the verdict at G3 | 25 |
+| 2 | G3 telemetry (duration, lines, reason) | 20 |
+| 2 | Seeded-defect drills | 35 |
+| 2 | Habituation report in `stats` | 40 |
+| **2** | **subtotal** | **120** |
+| 3 | Post-merge escape attribution | 50 |
+| 3 | Escape rate in `stats` | 20 |
+| **3** | **subtotal** | **70** |
+| **1–3** | **authorized total** | **530** |
+| 4 | Test-adequacy ratchet on core paths | 70 |
+| 5 | `plumb explain` over records (no index) | 40 |
+| 5 | Interrogation round | 40 |
+| 5 | `plumb probe` | 70 |
+| 6 | `core_paths` classification | 50 |
+| 6 | Risk-derived sampling + floors | 80 |
+| 6 | Versioned install + version check | 40 |
+| 6 | Surface self-check | 15 |
+| **4–6** | **budgeted, not authorized** | **405** |
 
-*Scope, so this is implemented correctly:* `$GATES` is a single flat list
-applied to every task in every repo plumb runs against. The line budget must
-**not** go in it. A task in someone's Django app has no business failing
-because plumb's own source is over 1,700 lines. The existing `loc` command
-already scopes this correctly, printing the budget line only when
-`[ "$root" = "$PLUMB_HOME" ]`; the gated version keeps that same condition.
-This is a self-hosting check on plumb's own development - it blocks merge in
-`daneb/plumb` and is inert everywhere else. P9 means plumb holds *itself* to
-its own bar, not that it imposes its bar on its users.
+**Decision: Phases 1–3 are authorized against the existing ceiling** (530 of
+737, leaving 207). **Phases 4–6 are budgeted but not authorized** — they are
+contingent on Phase 3's exit gate anyway, and by then the real cost of 1–3 will
+be known. At 405 against 207 remaining they would need either a fourth committed
+raise or a cut; that decision is made *then*, with data. **The ceiling does not
+move today.**
 
-**Resolved (2026-08-06): the ceiling rises.** With ~137 lines of real
-headroom, S5.1 (140 lines) alone exceeded it before anything else could ship.
-Per the same committed-bump-with-a-reason discipline S9.6 established, the
-budget rises to **~2,300** (1,563 actual + ~725 budgeted new work + ~12 lines
-slack) — recorded in PLUMB-PLAN.md §9.7, not just here, since §9 is the
-canonical budget history and this plan explicitly supersedes nothing in it.
-The original 725-line allocation table above now fits with the same 8-12
-lines of slack it was designed around; no item needs re-scoping or deferral
-on account of the correction. `plumb loc`'s self-budget display and the
-regression suite's assertion against it are both updated to ~2300.
+**Open decision (§4.0a) — the ceiling has stopped constraining.** It has been
+raised twice (§9.6: 1,500 → 1,700; §9.7: → 2,300) and this plan would have
+raised it a third time. A constraint that always yields is not a constraint.
+Proposal: demote lines to a *reported tripwire* requiring a written reason at
+each 250-line increment, and make the **binding** budget a surface budget —
+**≤ 20 subcommands and ≤ 8 config keys.** Today: 18 subcommands, 4 config keys
+read. Surface is what a second engineer must comprehend (the §9 handoff
+criterion); lines are what a dense shell author can hide. Phase 6's surface
+self-check implements it; adopting it is Dane's call, not a fait accompli.
 
-### Now - makes it usable on real repos
+### Phase 1 — Usable on a Tuesday evening
 
-**1. Baseline ratchet on G2**
+*Question it answers:* will this get used at all? Nothing else in this plan can
+be measured until it is.
 
-`plumb init` records current violation counts per check, plus coverage where
-available, into `.plumb.toml`. G2 gates on delta against baseline: new
-violations block, inherited ones do not. Baseline only moves down, never up;
-committed and therefore reviewable.
+**1.1 Sandbox harvest**
+- AC1: the claude adapter runs the implementer with the runtime's native
+  sandbox enabled; a write outside the task worktree fails.
+- AC2: network egress is restricted to a declared allowlist; a request to an
+  undeclared host fails.
+- AC3: `plumb doctor` prints sandbox status as exactly one of
+  `enabled` / `unavailable` / `disabled`.
+- AC4: the kiro adapter either enables its equivalent or `doctor` prints an
+  explicit unsupported line naming the gap.
+- AC5: TROUBLESHOOTING.md's §7.2 re-open condition is updated to record that
+  sandboxed execution is now available, in the generic wording (no employer
+  name in any committed file).
 
-The `exit 2` refusal changes meaning: from "this repo has no toolchain" to
-"this repo has no recorded baseline." Same rigour, survivable entry.
+**1.2 `plumb fix <task>` — the proportionate pipeline (P13)**
+- AC1: runs G2 → G3 → merge only; no spec, plan, critique, or review phase is
+  invoked.
+- AC2: exits 1 with a naming reason when the pending diff touches more than one
+  product file or exceeds 40 changed product lines.
+- AC3: writes a decision record of the same shape `merge` writes, with the
+  pipeline name recorded in it.
+- AC4: `plumb status <task>` shows which pipeline the task used.
+- AC5: `gates/g2-diff.sh` and `gates/g3-human.sh` are byte-identical before and
+  after this task — no pipeline flag inside a gate.
 
-*Why first:* without it, plumb only runs on repos that are already clean, which
-is why it still reads as an experiment. This is the difference between zero
-adopters and some.
+**1.3 Baseline ratchet on G2 (P8)**
+- AC1: `plumb init` records per-check violation counts, and coverage where the
+  repo's own `test` script reports it, into a `[baseline]` table in
+  `.plumb.toml`.
+- AC2: G2 fails when any check's violation count exceeds its baseline, and
+  passes when inherited violations remain at baseline.
+- AC3: an attempted baseline increase exits 2; baseline values only decrease.
+- AC4: G2's exit-2 message is "no recorded baseline" and names the command that
+  fixes it.
+- AC5: `plumb doctor --fix` rewrites `.harness.toml` to `.plumb.toml`, warns
+  once, and is idempotent.
+- AC6: PHILOSOPHY.md non-negotiable #4 is updated to state the new meaning of
+  the refusal.
 
-**2. `plumb explain <file>:<line>`**
+**1.4 One definition of "product line" — and it is currently wrong in a gate**
 
-The comprehension mechanism. Decision records gain touched files and symbols at
-merge time. `explain` returns the records touching that neighbourhood, oldest
-first: what was specified, what was rejected at G3 and why, what the reviewer
-flagged as concerns and got overridden anyway.
+Verified 2026-08-08 by running the tool against this plan's own edits:
+`lib/common.sh:diff_adds` — documented as "the single source of change-counting:
+G2's budget and loc" — classifies every file that is not a test, not plumb
+metadata, and not a lockfile as **product**, `*.md` included. `plumb loc`'s
+repo-total view puts docs in their own bucket; its pending-diff view, and
+therefore **G2's diff budget**, does not. Editing this document reported
+`+780 product` lines. A docs-only task would fail the 400-line budget as though
+it were 400 lines of code a human must deeply review, and the same tool holds two
+definitions of the word — the §9.7 counting-bug class, now inside a gate.
 
-This is the artifact both human and agent need during defect resolution, and it
-is the thing no amount of diff-reading at merge time would have preserved. The
-records already exist; this adds an index.
+- AC1: `diff_adds` classifies markdown and other documentation as a third
+  category, counted separately from product and tests.
+- AC2: G2's budget counts product lines only; a docs-only diff of any size passes
+  the budget check (scope rules still apply).
+- AC3: G2's pass/fail message names the doc line count alongside product and
+  test counts.
+- AC4: `plumb loc`'s "uncommitted" line reports the doc figure separately, using
+  the same `diff_adds` fix — it must not regress the repo-total view, where docs
+  were already bucketed correctly. (The repo-total product figure and the
+  self-budget figure are allowed to keep differing in scope — self-budget is
+  deliberately `bin+lib+gates+adapters` only, product is every tracked non-test,
+  non-doc file — that gap is legitimate and stays; conflating the two would
+  hide real product growth outside those four directories.)
+- AC5: tests assert AC1–AC3 directly — a 500-line markdown-only diff passes
+  G2, and the two `loc` product figures are equal.
 
-**3. One-command happy path**
+**1.5 `plumb run <task>` — sequencing, not a new pipeline**
 
-`plumb run <task>` - spec through merge, stopping only at G3 and at any gate
-failure. The nine individual commands remain for when things break.
+Carried forward from the previous build order (old §4 item 3: "six commands is
+where adoption dies, including your own on a Tuesday evening"). Distinct from
+`fix`: `run` executes the *full* gate set, it just stops asking you to type each
+phase.
 
-Six commands is where adoption dies, including your own on a Tuesday evening.
+- AC1: runs plan → implement → review → approve → merge, stopping at G3 and at
+  the first non-zero gate.
+- AC2: it invokes the existing subcommands; no gate logic is duplicated or
+  reimplemented inside it.
+- AC3: on any gate failure it prints the failing gate and the single command to
+  resume from there.
+- AC4: the nine individual commands keep working unchanged.
 
-### Next - makes it releasable
+**Exit gate (measured, not asserted):** **10 tasks merged through plumb** — at
+least 3 in this repo and at least 3 in another real repo — with `decisions/`
+non-empty and `plumb stats` reporting per-phase cost for all 10. No Phase 2 work
+begins before that. Every remaining phase measures human or judge behaviour, and
+there is currently none to measure.
 
-**4. Versioned install.** One-line installer. Version pinned in `.plumb.toml`.
-`plumb doctor` fails loudly on mismatch.
+### Phase 2 — Instrument the human gate (P11)
 
-**5. Publish real calibration numbers.** Actual TPR/TNR across real tasks, with
-n and repo characteristics. Nobody in this field has published any. This is the
-single reason someone reads this repo instead of the forty others.
+*Question:* is G3 actually reviewing, and is it decaying?
 
-**6. README leads with calibration and comprehension**, not the pipeline. The
-pipeline is commodity. The confusion matrix and `explain` are not.
+**2.1 Blind the verdict**
+- AC1: `plumb approve` does not display, summarize, or reference `review.md`
+  before the human's decision is recorded.
+- AC2: the verdict is revealed immediately after the decision, in the same
+  session.
+- AC3: each G3 event records `verdict_seen: after_decision`.
+- AC4: a test asserts that `review.md` content never appears in the pager input.
 
-**7. Distribution.** PR to `ai-boost/awesome-harness-engineering` under Evals &
-Verification (2.8k stars, actively merging). Framing: not a competing harness,
-the verification layer their list is thin on.
+**2.2 G3 telemetry**
+- AC1: every G3 decision records duration_s, product lines shown, files shown,
+  the decision, and the reason length to `events.jsonl`.
+- AC2: `plumb stats` prints median G3 seconds per 100 product lines.
 
-### Later - only when triggered
+**2.3 Seeded-defect drills**
+- AC1: at a recorded rate, `plumb approve` injects exactly one known defect into
+  the diff *shown to the human*, never into the worktree.
+- AC2: the drill outcome (caught / missed) and the seed are recorded per event,
+  and the defect is revealed before merge.
+- AC3: a test asserts the merged tree never contains a seeded line, for any
+  drill rate including 1.0.
+- AC4: drills never fire in the `fix` pipeline (too small to hide a defect
+  honestly).
 
-**Copilot CLI adapter.** Its hooks fail closed on `preToolUse` exit 2, which
-maps cleanly onto gate semantics. When a second person needs it.
+**2.4 Habituation report**
+- AC1: `plumb stats` prints approval rate, median G3 seconds per 100 product
+  lines, median reason length, and drill catch rate, each as a trend over task
+  index.
+- AC2: it prints an explicit warning line when approval rate rises while drill
+  catch rate falls.
+- AC3: PHILOSOPHY.md's "friction is the feedback" section gains the
+  falsification condition it currently lacks, stated in terms of these numbers.
 
-**Rust port.** See S6. The trigger is `plumb explain` latency, not taste.
+**Exit gate:** **≥ 20 recorded G3 decisions including ≥ 5 drills**, and a
+habituation report that either shows no decay or names it.
+
+### Phase 3 — Outcome telemetry (P12)
+
+*Question:* what actually escapes?
+
+**3.1 Post-merge attribution**
+- AC1: each merged task's decision record records the paths and symbols the task
+  touched, at merge time.
+- AC2: `plumb stats` reports, per merged task, whether any later commit within a
+  configurable window (default 30 days) reverted or fixed-forward a file that
+  task touched — computed by scanning git history, with no new state file.
+- AC3: each merged task records `review_mode` (`full` today), so the series is
+  partitionable when Phase 6 exists.
+
+**3.2 Escape rate**
+- AC1: `plumb stats` prints escape rate overall and for core paths separately.
+- AC2: a task with no post-merge history inside the window is reported as
+  `pending`, never as clean.
+
+**Exit gate:** **an escape series over ≥ 20 merged tasks.** This is the number
+every later phase is validated against, and Phases 4–6 are re-scoped in its
+light before any of them is authorized.
+
+### Phase 4 — Verification depth *(authorized only after Phase 3)*
+
+*Question:* do the tests constrain the agent, or merely cover it?
+
+**4.1 Test-adequacy ratchet on core paths**
+- AC1: G2 discovers a mutation or coverage-delta command by the same manifest
+  rule as its other checks — a script named exactly `mutation`, or coverage
+  emitted by the existing `test` script — and never invents one.
+- AC2: for changes touching `core_paths`, a score below the recorded baseline
+  fails G2.
+- AC3: outside core paths the score is reported only, never blocking.
+- AC4: a repo with no such command is reported, never refused — this is not a
+  second exit 2.
+
+*Rationale:* agent-written tests carry more assertions than human ones (median
+2 vs 1) at comparable coverage and lower complexity, and no published work
+reports mutation scores on them. PRINCIPLES #9 ("tests define done") is
+currently unenforced — an agent can write tests that pass against anything.
+Mutation score measures the artifact rather than the model, so it is
+expiry-resistant under P3.
+
+*Deliberately deferred here:* duplication-delta and connectivity proxies.
+GitClear's 2026 series (moved code 13% → 3.8% of changed lines, copy/paste
+9.4% → 15.7%, function connectivity −35%) suggests both are better
+review-burden proxies than line count, but that is vendor data. The first
+version is a one-off analysis over this repo's own decision records, not
+product code.
+
+### Phase 5 — Comprehension as a measured output *(authorized only after Phase 3)*
+
+**5.1 `plumb explain <path>[:<line>]`**
+- AC1: returns the decision records touching that path, oldest first, including
+  what the reviewer flagged as concerns and what G3 rejected, with reasons.
+- AC2: implemented as a scan over decision-record front matter — no index, no
+  new state file (see §7.6).
+- AC3: exits 0 with an explicit "no records" line when nothing matches.
+
+**5.2 Interrogation round (P4)**
+- AC1: before G3 opens, `plumb approve` requires one recorded exchange in which
+  the human asks and a fresh-context agent answers about this change; it is
+  saved to `report/interrogation.md`.
+- AC2: an empty or single-token question is refused.
+- AC3: the decision record references the exchange.
+- AC4: the `fix` pipeline declares in advance that it omits this round; nothing
+  else may omit it.
+- AC5: PHILOSOPHY.md non-negotiable #6 is amended to name this exception and
+  its reason.
+
+**5.3 `plumb probe [<path>]` — the ownership test as a number (P6)**
+- AC1: selects a merged core-path task older than a configurable number of tasks
+  and prompts the human to explain it from memory before revealing anything.
+- AC2: reveals the decision record and diff afterwards, and records a
+  self-scored result plus whether the explanation named the correct mechanism.
+- AC3: probe results appear in `plumb stats` as an ownership series over time.
+- AC4: `probe` never modifies the repo or any task state; a test asserts a clean
+  tree afterwards.
+
+*Rationale:* the Anthropic RCT's high-comprehension patterns were all
+interrogative; pure delegation scored below 40%. Retrieval is not
+reconstruction, so `explain` alone cannot discharge P4.
+
+### Phase 6 — Delegation, earned by outcomes *(authorized only after Phases 2, 3, 5)*
+
+**6.1 `core_paths` classification**
+- AC1: fifth config key `core_paths` (glob list) is read by `approve` and G2.
+- AC2: a change touching any core path is never sampled, under any calibration
+  state.
+
+**6.2 Risk-derived sampling (P5, P12)**
+- AC1: sampling is eligible only when *all* hold: the change touches no core
+  path; calibration is current under P2's thresholds; and the escape rate for
+  machine-cleared changes does not exceed the human-read rate.
+- AC2: the sample rate is derived from a per-task risk score computed from
+  features already present in git and `events.jsonl` — product lines, files
+  touched, new-file vs edit, whether tests changed, prior escape history on
+  those paths — not from the confusion matrix alone.
+- AC3: a 1-in-5 floor is never crossed; a test asserts it for every derivable
+  risk score.
+- AC4: sampling switches off automatically when the newest labelled pair is
+  older than 30 tasks, the reviewer model changes, or machine-cleared escape
+  rate exceeds human-read escape rate.
+- AC5: every sampled-out change still produces a decision record and still runs
+  the interrogation round.
+- AC6: `plumb status` and `plumb stats` print the current sampling state and the
+  reason for it, unprompted.
+
+**6.3 Versioned install**
+- AC1: a one-line installer places a pinned version on `$PATH`.
+- AC2: the version is recorded in `.plumb.toml` and `plumb doctor` exits
+  non-zero on mismatch.
+
+**6.4 Surface self-check (§4.0a, if adopted)**
+- AC1: in this repo only, `merge` fails when subcommands exceed 20 or config
+  keys exceed 8.
+- AC2: inert in every other repo, using the same `[ "$root" = "$PLUMB_HOME" ]`
+  condition `loc` already uses.
+- AC3: not added to `$GATES`.
+
+### Phase 7 — Publish
+
+Lead with the three numbers nobody has published:
+
+1. **Blinded per-repo judge κ** with confidence interval and position bias.
+2. **Human-gate decay**: drill catch rate and approval-rate trend over exposure.
+3. **Escape rate by review mode**: human-read versus machine-cleared.
+
+Then: README reordered to lead with those, versioned install, and a PR to
+`ai-boost/awesome-harness-engineering` under Evals & Verification.
+
+*Why this and not the pipeline:* the pipeline is now demonstrably commodity.
+`agent-gates` ships hook-native structural-plus-semantic gates blocking on exit
+code 2; Martian publishes review-tool precision/recall/F1 across ~300k PRs;
+Kiro and spec-kit ship spec-driven flows; Meta published RADAR. What is
+unoccupied is per-repo *blinded* calibration, measured human-gate decay, and
+mutation data on agent-written tests. Three cheap numbers, none of them a
+feature.
 
 ### Not building
 
-- Self-refining harness state (P1 - Prime Intellect demonstrated why)
-- Anything that owns the agent loop: compaction, tool design, context
-  management (P7)
-
-`ctx` tooling and container isolation were on the existing build order and are
-**reversed, not silently dropped** - see S7.1 and S7.2 for the reason and the
-cost each reversal accepts.
+- Self-refining harness state (P1 — Prime Agent demonstrated why, while also
+  demonstrating that it works)
+- Anything owning the agent loop: compaction, tool design, context management
+  (P7)
+- A decision-record index — a scan over records is enough until measured
+  otherwise (§7.6)
+- `ctx` tooling (§7.1); containers (§7.2, superseded by the runtime's own
+  sandbox — §7.4)
 
 ---
 
 ## 5. Open risks and how each is closed
 
-### 5.1 - G3 does not scale with agent throughput
+### 5.1 — G3 does not scale with agent throughput
 
 **The risk.** The pipeline requires a human at the approval gate. As agents get
 faster, that human becomes the bottleneck, and the industry is moving toward
-less human reading, not more.
+less human reading, not more. The corroboration is now direct: 61.38% of
+agent-authored PRs in the wild receive no review activity, and human-only review
+in the same repos falls from 25.21% to 8.08%.
 
-**Mitigation - earned sampling.** Once `plumb calibrate` clears P2's thresholds
-in this repo, `plumb approve` may sample: core paths always get full
-interactive G3, non-core paths are sampled. The sample rate is *derived from the
-measured confusion matrix, not configured.* Higher measured TNR earns a lower
-rate; a floor of 1-in-5 is never crossed, because the labelled pairs must keep
-accumulating or calibration goes stale.
+**Mitigation — risk-derived sampling, gated on outcomes** (revised; see §7.5).
+The previous design derived the sample rate from the measured confusion matrix.
+That is replaced by RADAR's shape: eligibility gate (core paths, never sampled)
+→ per-change risk score from features already in git and events → calibrated
+G2.5 → sampled human review, with a 1-in-5 floor. Calibration is a *necessary
+condition*, not the derivation.
 
-Every sampled-out diff still produces a decision record. Nothing skips the
-comprehension path.
+**Mitigation — staleness decay.** Sampling switches off when the newest labelled
+pair is older than 30 tasks, when the reviewer model changes (a different judge
+is a different judge, and judge rankings are benchmark-unstable), or when
+machine-cleared changes show a higher escape rate than human-read ones.
 
-**Mitigation - staleness decay.** Calibration expires. If the newest labelled
-pair is older than 30 tasks or the reviewer model changes, sampling switches off
-and full G3 resumes until the matrix is re-earned. Model swaps invalidate
-calibration completely - the judge is a different judge.
+**Falsification, now built rather than promised.** Phase 3 ships escape
+attribution *before* Phase 6 ships sampling. If machine-cleared changes carry
+materially more escaped defects, sampling is wrong and this section is the thing
+that was wrong. Under the old ordering there would have been no series to check.
 
-**Falsification.** `plumb stats` tracks defects found after merge and attributes
-each to whether its diff was human-read or sampled out. If sampled-out diffs
-carry materially more escaped defects, sampling is wrong and this section is the
-thing that was wrong.
+### 5.2 — Nobody calibrates, so the differentiator is invisible
 
-### 5.2 - Nobody calibrates, so the differentiator is invisible
+**The risk.** Calibration needs a real labelled sample before it says anything —
+and the honest number is now larger than the old ≥ 20: field practice is 100–300
+pairs, and the headline metric is chance-corrected. Solo users will run
+`implement` and skip `calibrate`.
 
-**The risk.** Calibration needs ~20 labelled pairs before it says anything.
-Solo users will run `implement` and skip `calibrate`. Then plumb looks like one
-more gate pipeline and its actual contribution never surfaces.
+**Mitigation — make the incentive mechanical, not exhortative (P10).** Sampling
+remains the reward, and it stays locked until both calibration *and* the escape
+series justify it.
 
-**Mitigation - make the incentive mechanical, not exhortative (P10).**
-Sampling is the reward for calibrating, and it is *locked* until the matrix is
-earned. You cannot get fewer diffs to read without doing the labelling that
-justifies reading fewer. The tool gates its own adoption path rather than
-asking nicely in a README.
-
-**Mitigation - make the uncalibrated state loud.** Every G2.5 verdict from an
-uncalibrated reviewer prints its status inline:
+**Mitigation — make the uncalibrated state loud.** Every G2.5 verdict from an
+uncalibrated reviewer prints its status inline, now with the honest metric:
 
 ```
-VERDICT: pass   [ADVISORY - uncalibrated, 7/20 pairs]
+VERDICT: pass   [ADVISORY — uncalibrated, κ n/a, 7 pairs]
 ```
 
-`plumb status` and `plumb stats` carry the same line unprompted. The user never
-has to remember to ask.
+`plumb status` and `plumb stats` carry the same line unprompted.
 
-**Mitigation - lower the cost of a pair.** Every `plumb approve` already
-produces a label; the pairs accumulate as a by-product of normal use, not as a
-separate labelling chore. 20 tasks of ordinary work is the whole cost.
+**Mitigation — lower the cost of a pair.** Every `plumb approve` produces a
+label as a by-product of normal use. Blinding (Phase 2.1) makes those labels
+*valid*; before it, more pairs would only have measured anchoring more
+precisely.
 
-### 5.3 - Adoption, not language, is the credibility problem
+**And the branch this section previously lacked.** If G2.5 never clears — a real
+possibility, since the best dedicated products reach ~64% F1 — then the reward
+never unlocks and §5.2's incentive engine has nothing to give. That is survivable
+*because* sampling's binding constraint is the escape series (P12), not the
+matrix: risk-derived sampling can still be justified by outcomes with an
+advisory reviewer. What is not survivable is a differentiator that never
+produces a number, which is why Phase 7 publishes three, not one.
+
+### 5.3 — Adoption, not language, is the credibility problem
 
 **The risk.** Zero stars reads as rejected rather than undiscovered.
 
-**Mitigation.** S4 items 4-7, in order. The published confusion matrix is the
-artifact that distinguishes this from an opinion.
+**Mitigation.** Phase 7, in order, and only after Phases 1–3 exist. The three
+published numbers are the artifacts that distinguish this from an opinion — and
+the pipeline no longer distinguishes anything, so leading with it would confirm
+the "one more gate pipeline" reading.
+
+### 5.4 — The human gate decays and the tool cannot see it
+
+*New.* Approval rates rise ~14.5 points and comment effort falls ~22% with
+accumulated exposure to agent code, agent-specifically. Plumb currently has no
+instrument that would detect this happening to its own operator, and its
+constitution treats a TTY as proof of review.
+
+**Mitigation.** Phase 2 in full: blinding, telemetry, seeded-defect drills, and
+a habituation report that says so out loud. **Falsification:** if drill catch
+rate holds steady across 50+ G3s while approval rate rises, the decay hypothesis
+is wrong for this operator and Phase 2's drills can be reduced to a lower rate —
+recorded, with the number that justified it.
+
+### 5.5 — Abandonment through ceremony
+
+*New.* The failure mode that ends this project is not an escaped defect; it is
+not reaching for the tool on a small change. Böckeler's independent evaluation
+of two spec-driven tools reached exactly that verdict — a sledgehammer on a nut,
+and a preference for reading code over reading generated markdown.
+
+**Mitigation.** `plumb fix` (Phase 1.2) as a declared pipeline, plus Phase 1's
+exit gate, which measures use rather than intent: ten merged tasks or the plan
+does not advance. **Falsification:** if `fix` accounts for most merges and full
+pipeline runs stop, the gates are not paying for themselves at all — which is
+a finding, and a more useful one than another planning round.
 
 ---
 
@@ -523,3 +946,133 @@ with Python consolidation into `lib/*.py`.
 **Now:** discharged, not superseded. S6 adds two new independent triggers
 concerning the state-bearing work only. Python consolidation is the terminal
 answer to the original condition.
+
+### 7.4 — Container isolation: deferral discharged by the runtime (2026-08-08)
+
+**Was:** §7.2 — deferred indefinitely under P7, accepting a stated regression:
+worktrees isolate the tree and branch but not the filesystem or network, so an
+implementer could read or write outside the worktree, exfiltrate, or make
+arbitrary outbound calls.
+
+**Now:** the accepted cost is retired. Claude Code ships native OS-level
+sandboxing — filesystem and network isolation via OS primitives, egress through
+a localhost allowlist proxy, inherited by subagent Bash. Plumb enables it in the
+adapter (Phase 1.1) and reports its state in `doctor`; it still builds no
+container runtime.
+
+**What remains open:** the kiro adapter. Per-command allowlists are containment,
+not confinement, and if Kiro has no equivalent then `doctor` says so explicitly
+rather than implying parity. §7.2's re-open condition (specs from a source other
+than the operator; employer policy requiring sandboxed execution) is satisfied
+for the claude adapter and unsatisfied for kiro until that line exists.
+
+### 7.5 — Earned sampling: re-derived from risk and outcomes (2026-08-08)
+
+**Was:** §5.1 — sample rate derived from the measured confusion matrix, floor of
+1-in-5, unlocked by clearing P2's thresholds.
+
+**Now:** derived from a per-change risk score, eligibility-gated by
+`core_paths`, and *validated against escaped defects*. Calibration becomes a
+necessary condition rather than the derivation.
+
+**Reason:** Meta's RADAR (arXiv 2605.30208) demonstrates selective human review
+at scale — 60.31% auto-approval at a 50th-percentile risk threshold over 535k+
+diffs, revert rate 1/3 and incident rate 1/50th of the non-automated population
+— and its safety case rests on reverts and incidents, not on judge–human
+agreement. Agreement measures concordance; risk is a property of the change.
+The ordering error is corrected in the build order: instruments (Phase 3) ship
+before delegation (Phase 6).
+
+### 7.6 — `plumb explain`: the index is struck (2026-08-08)
+
+**Was:** §4.2 — decision records gain an index, written at merge and queried at
+read, budgeted at 200 lines, with a Rust trigger at `explain` p95 > 200ms.
+
+**Now:** `explain` is a scan over decision-record front matter. No index, no new
+state, ~40 lines. The latency trigger tied to the index is void with it; §6's
+remaining Rust trigger is baseline migration exceeding 150 lines.
+
+**Reason:** the index was optimisation ahead of measurement, against a corpus
+that is currently empty. If a real decision history makes the scan slow, that is
+the measurement that authorises an index — and it will be a measurement rather
+than an assumption.
+
+### 7.7 — Calibration thresholds: TPR/TNR → chance-corrected κ (2026-08-08)
+
+**Was:** P2 — TPR ≥ 0.80, TNR ≥ 0.70 over ≥ 20 labelled pairs.
+
+**Now:** κ ≥ 0.6 with the 95% CI lower bound above 0.5, position bias
+|P(A) − 0.5| < 0.10, n in the low hundreds, labels blinded, everything reset on
+a reviewer-model change.
+
+**Reason:** raw agreement overstates discriminative ability by 33.8–41.2 points
+("Reliability without Validity", arXiv 2606.19544); an 85%-agreement judge is
+κ ≈ 0.48; judges can be 0.99 reproducible with 0.19 position bias and κ 0.29.
+And the old pairs were collected *after* the human saw the verdict, so they
+measured anchoring. A threshold expressed in the wrong metric, on n=20, would
+have unlocked less human review on a confidence interval spanning "good judge"
+to "coin flip."
+
+### 7.8 — One fixed pipeline shape: `plumb fix` admitted (2026-08-08)
+
+**Was:** a single pipeline shape for every change, with "no skip flags" read as
+"no second shape."
+
+**Now:** `plumb fix` — single-file, small, G2 + G3 + merge — as a second
+*named* pipeline (P13). PLUMB-PLAN §4 already licensed exactly this ("a second
+named pipeline behind a flag — never a DSL"), so this is a reading corrected,
+not a non-negotiable broken: a named pipeline is a declared gate set chosen in
+advance, and bypassing a gate the chosen pipeline includes stays forbidden.
+
+**Reason:** Böckeler's evaluation of Kiro and spec-kit — a small bug fix
+expanding to four stories and sixteen acceptance criteria, "like using a
+sledgehammer to crack a nut." Abandonment on small changes is the most likely
+end of this project, and it is a failure mode no gate can detect.
+
+### 7.9 — The METR citation is withdrawn (2026-08-08)
+
+**Was:** used in conversation and reasoning as evidence that AI-assisted
+development is slower than it feels (19% slower, 20% perceived faster).
+
+**Now:** withdrawn as evidence of slowdown. METR labels the early-2025 result
+historical; its Feb 2026 follow-up (n=57) produced estimates it characterises as
+"only very weak evidence" and an explicit *lower bound*, with 30–50% of
+participants withholding the tasks they most expected AI to help with, and METR
+now states developers are likely *more* sped up than the 2025 figure implies.
+
+**What survives:** the perception gap — self-assessed speed diverged from
+measured speed. That is the part this project relies on, and it is why Phase 3
+measures outcomes instead of asking how it felt. Nothing in the committed docs
+currently cites the 19% figure; if it enters the writing later, it carries this
+correction with it.
+
+---
+
+## 8. Evidence base
+
+Every claim above that rests on outside work, with what it is doing here. Dated,
+so a future reversal has something to check rather than re-derive. Where a
+source is vendor-published it says so.
+
+| Claim | Source | Used for |
+|---|---|---|
+| Prompt constraint fails against a working optimizer | Prime Intellect, Prime Agent (Aug 2026) — RCON exploit refined into a skill; 95.5% ARC-AGI-3 | P1 |
+| No single verifier certifies agent output | *The Verification Horizon*, arXiv 2606.26300 | P1 corollary; Phase 4 |
+| Raw agreement overstates judges by 33.8–41.2 pts; reliability ≠ validity; verbosity bias solved | *Reliability without Validity*, arXiv 2606.19544 (21 judges) | P2; §7.7 |
+| Best dedicated review tools ~64% F1 | Martian Code Review Bench (17 tools, ~300k PRs; vendor blogs each claim #1 at different dates) | P2's never-clears branch; Phase 7 |
+| Comprehension is built by interrogation; delegation costs 17 pts | Anthropic RCT, 29 Jan 2026, n=52, 50% vs 67%, d=0.738, p=0.01 | P4; Phase 5.2 |
+| Selective human review works at scale, validated on reverts/incidents | Meta RADAR, arXiv 2605.30208 — 60.31% auto-approval, revert 1/3, incidents 1/50th | P5; P12; §7.5 |
+| Authorship no longer implies understanding | *The Substrate Collapse*, arXiv 2606.20882 | P6 |
+| Runtime sandboxing is now vendor-supplied | Claude Code sandboxing docs (OS primitives, allowlist proxy, subagent inheritance) | P7; §7.4 |
+| Human review of agent code habituates: approval +14.5 pts, comment effort −22%, agent-specific | *Habituation at the Gate*, arXiv 2606.22721 (400 reviewers, 11,429 reviews) | P11; §5.4 |
+| 61.38% of agent PRs get no review; human-only review 25.21% → 8.08%; 25.92% of comments are agent steering | arXiv 2605.02273 (33,596 PRs) | P11; §5.1 |
+| 45.1% of merged agent PRs need human revision; 9.9% of generated methods deleted | arXiv 2605.06464; agentic-PR study 2605.22534 | §5.1 |
+| Verification tax; throughput +2–18% with declining stability; J-curve | DORA 2025/2026 | P12 |
+| Agent tests: more assertions (2 vs 1), comparable coverage, no mutation data published | arXiv 2603.13724 | Phase 4 rationale |
+| Mutation testing as the adequacy signal for AI-written tests | Thoughtworks Technology Radar; Gartner | Phase 4 |
+| Duplication up, refactoring and connectivity down | GitClear 2026 (**vendor data**) — moved 13% → 3.8%, copy/paste 9.4% → 15.7%, function connectivity −35% | Phase 4 deferral |
+| Spec-driven ceremony is abandoned on small changes | Böckeler, *Exploring Gen AI* (Kiro / spec-kit / Tessl) | P13; §5.5 |
+| The gate-pipeline niche is occupied | `agent-gates` (hook-native structural + semantic gates, exit 2) | Phase 7 framing |
+| Harness/scaffolding design drives agent quality independent of the model | arXiv 2607.03691 | Why this project is worth building at all |
+| Harness has a constitutive definition that excludes orchestrators | arXiv 2606.10106 | §1 — plumb is outside the category, not a quarter of it |
+| Perception of speed diverges from measurement; slowdown figure retracted | METR 2025 study + Feb 2026 update | §7.9 |

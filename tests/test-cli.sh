@@ -7,6 +7,31 @@ ok plumb init
 hasfile .tasks; hasfile decisions; hasfile AGENTS.md; hasfile DIRECTION.md; hasfile .plumb.toml
 if [ -L CLAUDE.md ]; then pass; else fail "CLAUDE.md is not a symlink"; fi
 
+t "init records a baseline for this repo's discovered checks (P8)"
+mkrepo notool   # no .plumb.toml at all yet — isolates init's own baseline logic
+printf 'lint:\n\t@echo lint ok\ntest:\n\t@echo tests ok\n' > Makefile
+git add -A; git commit -qm mk
+ok plumb init
+filehas .plumb.toml "\[baseline\]"
+filehas .plumb.toml "make_lint_lines = 1"
+filehas .plumb.toml "make_test_lines = 1"
+has "baseline: make lint"; has "baseline: make test"
+
+t "init adds a baseline entry for a newly discovered check, leaves existing ones untouched"
+mkrepo   # mkrepo's own fixture already baselines make_lint/make_test
+echo '{"name":"r","scripts":{"typecheck":"echo tc ok"}}' > package.json
+git add -A; git commit -qm addcheck
+ok plumb init
+filehas .plumb.toml "make_lint_lines = 1"                    # untouched
+filehas .plumb.toml "npm_run_typecheck_lines = [0-9]"        # newly recorded (npm's own banner adds noise; exact count is npm-version-dependent)
+run cat .plumb.toml; if [ "$(printf '%s' "$OUT" | grep -c '^\[baseline\]')" -eq 1 ]; then pass; else fail "duplicate [baseline] header on re-init: $OUT"; fi
+
+t "init is a no-op on baseline when every discovered check is already recorded"
+mkrepo
+run plumb init
+if printf '%s' "$OUT" | grep -q "baseline:"; then fail "re-init re-recorded an already-baselined check: $OUT"; else pass; fi
+filehas .plumb.toml "make_lint_lines = 1"; filehas .plumb.toml "make_test_lines = 1"
+
 t "spec scaffolds and refuses overwrite"
 mkrepo
 ok plumb spec foo
@@ -82,7 +107,7 @@ filehas "$TESTTMP/prompt.txt" "Never prefix commands with cd"
 t "reviewer_model naming an adapter fails loud, not three steps later"
 mkrepo; mktask y
 touch .tasks/y/report/g2.pass
-printf 'reviewer_model = "kiro"\n' > .plumb.toml
+printf 'reviewer_model = "kiro"\n' >> .plumb.toml
 no plumb review y; has "names an adapter, not a model"
 
 t "calibrate pairs verdicts with human decisions chronologically"
@@ -160,6 +185,88 @@ echo "2026-07-09 by test" > .tasks/y/report/g3-approved
 PLUMB_VAULT="$TESTTMP/nonexistent" run plumb merge y
 if [ "$RC" -eq 0 ]; then pass; else fail "merge failed on bogus vault: $OUT"; fi
 has "writeback skipped"
+
+t "fix refuses when nothing is uncommitted"
+mkrepo
+no plumb fix nothing; has "nothing uncommitted"
+
+t "fix refuses more than one product file"
+mkrepo
+printf 'x\n' >> src/app.sh
+mkdir -p src2; printf 'y\n' > src2/other.sh
+no plumb fix twofiles; has "touches 2 product files"
+
+t "fix refuses more than forty product lines"
+mkrepo
+python3 -c "open('src/app.sh','a').write('x\n'*41)"
+no plumb fix toolong; has "product lines changed"; has "caps at 40"
+
+t "fix allows a docs-only change (zero product files don't trip the file-count guard)"
+mkrepo
+echo "# note" > NOTE.md
+no plumb fix docsonly; has "interactive terminal"   # past the guard, refused only for lacking a TTY
+
+t "fix runs G2 then reaches G3 without a plan or review phase (P13)"
+mkrepo
+printf 'x\n' >> src/app.sh
+no plumb fix quickie
+has "interactive terminal"
+if printf '%s' "$OUT" | grep -q "has not passed"; then fail "g0/g1/g2.5 exemption did not satisfy G3's precondition: $OUT"; else pass; fi
+hasfile .tasks/quickie/report/pipeline
+filehas .tasks/quickie/report/pipeline "fix"
+filehas .tasks/quickie/report/g0.pass "exempt"
+filehas .tasks/quickie/report/g1.pass "exempt"
+filehas .tasks/quickie/report/g2.5.pass "exempt"
+hasfile .tasks/quickie/report/g2.pass   # G2 genuinely ran and passed
+
+t "fix refuses a repo with no toolchain, same as the full pipeline"
+mkrepo notool
+printf 'x\n' >> src/app.sh
+no plumb fix quickie; has "REFUSED"   # run_gate flattens G2's exit 2 to 1, same as the full pipeline today
+
+t "fix refuses to reuse a task name that belongs to the full pipeline"
+mkrepo; mktask normaltask
+printf 'x\n' >> src/app.sh
+no plumb fix normaltask; has "is not a 'fix' task"
+
+t "fix refuses to reuse an already-merged task name"
+mkrepo
+git commit --allow-empty -qm "task(oldname): merge via plumb — gates G0–G3 passed"
+printf 'x\n' >> src/app.sh
+no plumb fix oldname; has "already merged"
+
+t "gates/g2-diff.sh and gates/g3-human.sh take no pipeline branch — fix reuses them unmodified"
+if grep -qi "pipeline" "$G/g2-diff.sh" "$G/g3-human.sh"; then
+  fail "a gate script references 'pipeline' — AC5 requires them byte-identical, no branching"
+else
+  pass
+fi
+
+t "a full-pipeline merge records Pipeline: full when no pipeline marker exists"
+mkrepo; mktask y
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-07-09 by test" > .tasks/y/report/g3-approved
+ok plumb merge y
+filehas decisions/*-y.md "Pipeline: full"
+
+t "fix's decision record names its pipeline, same shape merge writes"
+mkrepo; mktask y
+echo fix > .tasks/y/report/pipeline
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-07-09 by test" > .tasks/y/report/g3-approved
+ok plumb merge y
+filehas decisions/*-y.md "Pipeline: fix"
+filehas decisions/*-y.md "# Decision record — y"   # same shape as any other merge
+
+t "status shows the task's pipeline and marks exempted gates distinctly from real passes"
+mkrepo; mktask y
+echo fix > .tasks/y/report/pipeline
+printf 'exempt: pipeline=fix (P13, PLUMBLINE-PLAN.md) — this pipeline does not include gate g0\n' > .tasks/y/report/g0.pass
+touch .tasks/y/report/g2.pass
+run plumb status y
+has "pipeline: fix"; has "g0.*exempt"; has "g2.*pass"
 
 t "split stages drafts, forces Status: draft, preserves the original"
 mkrepo; mktask bundled; mkstub_kiro
@@ -285,6 +392,50 @@ ok plumb merge y
 run plumb gate g0 y
 has "WARNING: task 'y' was already merged"
 
+t "run sequences plan -> implement -> review -> approve -> merge, stopping at G3"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+p="$5"
+case "$p" in
+  *"produce the PLAN.md content"*)
+    printf '# PLAN — y\n\n## Task: y\nScope:\n- src/app.sh\nSymbols:\n- greet\nSteps:\n- do it\n' ;;
+  *"Implement the task defined in"*)
+    echo "// fixed by run" >> src/app.sh
+    printf 'implemented\n' ;;
+  *"Review the diff at"*)
+    printf '# Review\n\nVERDICT: pass\n' ;;
+  *) printf 'ok\n' ;;
+esac
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  no plumb run y
+has "run: plan y"; has "run: implement y"; has "run: review y"; has "run: approve y"
+has "interactive terminal"          # G3 itself refused, as designed — no fake approval
+has "run: 'approve' failed"
+has "resume with: plumb approve y"
+if printf '%s' "$OUT" | grep -q "run: y merged"; then fail "run proceeded to merge despite G3 refusal"; else pass; fi
+hasfile .tasks/y/report/g2.pass     # implement and review genuinely ran through the real subcommands
+hasfile .tasks/y/report/g2.5.pass
+if ls decisions/*-y.md >/dev/null 2>&1; then fail "a decision record was written despite no merge"; else pass; fi
+
+t "run stops at the first failing gate and names the resume command"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '# PLAN — y\n\n## Task: y\nScope:\n- src/app.sh\nSymbols:\n- imaginary_fn\nSteps:\n- do it\n'
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  no plumb run y
+has "unknown symbol"
+has "run: 'plan' failed"
+has "resume with: plumb plan y"
+if printf '%s' "$OUT" | grep -q "run: implement y"; then fail "run proceeded past the failing plan phase"; else pass; fi
+
 # stub that implements per-subtask: creates the file its named task owns
 mkstub_fanout() {
   mkdir -p "$TESTTMP/bin"
@@ -358,7 +509,7 @@ hasfile "$TESTTMP/repo-worktrees/y--beta"   # kept for inspection
 
 t "fan-out: cap=1 runs subtasks sequentially and still combines"
 mkrepo; mktask y; mkfanplan; mkstub_fanout
-printf 'fanout_cap = 1\n' > .plumb.toml
+printf 'fanout_cap = 1\n' >> .plumb.toml
 touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
 PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
   run plumb implement y
@@ -452,7 +603,13 @@ mkrepo
 printf 'x\ny\nz\n' >> src/app.sh
 mkdir -p tests; printf 'a\n' > tests/new.test.sh
 run plumb loc
-has "uncommitted: +3 product, +1 tests, -0 deleted"
+has "uncommitted: +3 product, +1 tests, +0 docs, -0 deleted"
+
+t "loc counts a new markdown file as docs, not product, in the pending diff"
+mkrepo
+echo "# notes" > NOTES.md
+run plumb loc
+has "uncommitted: +0 product, +0 tests, +1 docs, -0 deleted"
 
 t "loc humanizes large counts"
 mkrepo
@@ -480,3 +637,34 @@ mkrepo notool; mkstub_kiro
 PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro run plumb doctor
 if [ "$RC" -ne 0 ]; then pass; else fail "doctor passed a bare repo"; fi
 has "G2 will refuse"
+
+t "doctor --fix migrates legacy .harness.toml to .plumb.toml"
+mkrepo
+rm .plumb.toml
+printf 'diff_budget_lines = 500\n' > .harness.toml
+ok plumb doctor --fix
+if [ -f .plumb.toml ]; then pass; else fail ".plumb.toml not created"; fi
+if [ -f .harness.toml ]; then fail ".harness.toml survived the migration"; else pass; fi
+filehas .plumb.toml "diff_budget_lines = 500"
+has "migrated"
+
+t "doctor --fix warns and leaves .harness.toml when .plumb.toml already exists"
+mkrepo
+printf 'diff_budget_lines = 500\n' > .harness.toml
+ok plumb doctor --fix
+if [ -f .harness.toml ]; then pass; else fail ".harness.toml was removed despite .plumb.toml already existing"; fi
+has "already exists"
+
+t "doctor --fix says there's nothing to fix when no legacy config exists"
+mkrepo
+ok plumb doctor --fix
+has "nothing to fix"
+
+t "doctor --fix is idempotent"
+mkrepo
+rm .plumb.toml
+printf 'diff_budget_lines = 500\n' > .harness.toml
+ok plumb doctor --fix
+ok plumb doctor --fix
+has "nothing to fix"
+if [ -f .plumb.toml ]; then pass; else fail ".plumb.toml missing after second --fix"; fi
