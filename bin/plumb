@@ -312,15 +312,16 @@ case "$cmd" in
   init)
     root="$(repo_root "${1:-.}")"
     mkdir -p "$root/.tasks" "$root/decisions"
-    [ -f "$root/AGENTS.md" ]     || cp "$PLUMB_HOME/templates/AGENTS.md" "$root/AGENTS.md"
-    [ -e "$root/CLAUDE.md" ]     || ln -s AGENTS.md "$root/CLAUDE.md"   # one canonical file, no drift
-    [ -f "$root/DIRECTION.md" ]  || cp "$PLUMB_HOME/templates/DIRECTION.md" "$root/DIRECTION.md"
-    [ -f "$root/.plumb.toml" ] || cp "$PLUMB_HOME/templates/plumb.toml" "$root/.plumb.toml"
-    info "initialized $root (.tasks/, decisions/, AGENTS.md + CLAUDE.md symlink, DIRECTION.md, .plumb.toml)"
+    made=0
+    [ -f "$root/AGENTS.md" ]    || { cp "$PLUMB_HOME/templates/AGENTS.md" "$root/AGENTS.md"; made=1; }
+    [ -e "$root/CLAUDE.md" ]    || { ln -s AGENTS.md "$root/CLAUDE.md"; made=1; }   # one canonical file, no drift
+    [ -f "$root/DIRECTION.md" ] || { cp "$PLUMB_HOME/templates/DIRECTION.md" "$root/DIRECTION.md"; made=1; }
+    [ -f "$root/.plumb.toml" ]  || { cp "$PLUMB_HOME/templates/plumb.toml" "$root/.plumb.toml"; made=1; }
     # Baseline ratchet (P8): record any discovered check plumb hasn't already
     # baselined — first init and later additions (a new lint script) both
     # land here, per-check, without disturbing entries already recorded.
     new_entries=""
+    checks_seen=$(discover_checks "$root" | awk '!seen[$0]++')
     while IFS= read -r c; do
       [ -n "$c" ] || continue
       key=$(sanitize_check_key "$c")
@@ -337,7 +338,7 @@ EOF2
       [ -n "$bcov" ] && new_entries="$new_entries${key}_coverage = $bcov   # $c
 "
     done <<EOF3
-$(discover_checks "$root" | awk '!seen[$0]++')
+$checks_seen
 EOF3
     if [ -n "$new_entries" ]; then
       grep -qE '^\[baseline\]' "$root/.plumb.toml" 2>/dev/null || {
@@ -352,7 +353,20 @@ EOF3
       } >> "$root/.plumb.toml"
       printf '%s' "$new_entries" >> "$root/.plumb.toml"
     fi
-    info "commit this scaffolding before starting tasks — untracked files fail G2's scope check"
+    # Distinguish "just did something" from "verified, nothing to do" — the
+    # old unconditional message and commit nag were identical either way,
+    # which reads as plumb not noticing its own already-recorded state.
+    if [ "$made" -eq 0 ] && [ -z "$new_entries" ]; then
+      nchecks=$(printf '%s\n' "$checks_seen" | grep -c . || true)
+      if [ "$nchecks" -gt 0 ]; then
+        info "already initialized — $nchecks check(s) already baselined, nothing new to record"
+      else
+        info "already initialized — no lint/typecheck/test config discovered yet to baseline"
+      fi
+    else
+      info "initialized $root (.tasks/, decisions/, AGENTS.md + CLAUDE.md symlink, DIRECTION.md, .plumb.toml)"
+      info "commit this scaffolding before starting tasks — untracked files fail G2's scope check"
+    fi
     ;;
   spec)
     need_task "${1:-}"

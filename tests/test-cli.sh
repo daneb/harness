@@ -32,6 +32,19 @@ run plumb init
 if printf '%s' "$OUT" | grep -q "baseline:"; then fail "re-init re-recorded an already-baselined check: $OUT"; else pass; fi
 filehas .plumb.toml "make_lint_lines = 1"; filehas .plumb.toml "make_test_lines = 1"
 
+t "re-running init on a fully-configured repo says so, instead of repeating the fresh-init message"
+mkrepo notool
+printf 'lint:\n\t@echo lint ok\ntest:\n\t@echo tests ok\n' > Makefile
+git add -A; git commit -qm mk
+ok plumb init                       # first run: genuinely creates scaffolding + baseline
+run plumb init                      # second run: everything already exists
+has "already initialized"; has "2 check(s) already baselined"
+if printf '%s' "$OUT" | grep -qE "^==> initialized|commit this scaffolding"; then
+  fail "re-init on an unchanged repo repeated the fresh-init message: $OUT"
+else
+  pass
+fi
+
 t "spec scaffolds and refuses overwrite"
 mkrepo
 ok plumb spec foo
