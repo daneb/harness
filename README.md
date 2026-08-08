@@ -2,11 +2,12 @@
 
 A thin terminal tool that drives systematic software development by
 orchestrating agent CLIs through **mechanical quality gates**. A convention
-plus a small CLI, not an application. See [PLUMB-PLAN.md](PLUMB-PLAN.md)
-for the full design — and read **[PHILOSOPHY.md](PHILOSOPHY.md)** before your
-first task: it explains why plumb will refuse you and how to respond
-effectively when it does. **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** is the
-symptom → fix reference for when something goes wrong.
+plus a small CLI, not an application. See [PLUMBLINE-PLAN.md](PLUMBLINE-PLAN.md)
+for the full design — principles, phased build order, and the evidence behind
+each — and read **[PHILOSOPHY.md](PHILOSOPHY.md)** before your first task: it
+explains why plumb will refuse you and how to respond effectively when it
+does. **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** is the symptom → fix
+reference for when something goes wrong.
 
 > **Gates, not virtue.** An agent cannot advance a phase; only a passing gate
 > (exit 0) can.
@@ -205,30 +206,31 @@ roles/             planner / implementer / reviewer — prompt + permissions, no
 templates/         SPEC.md, AGENTS.md, PRINCIPLES.md, .plumb.toml
 ```
 
-Per-repo config is [4 lines of TOML](templates/plumb.toml). No other
-configuration exists. `plumb loc` checks the ~2,300-line budget (v1 was
-~1,500, raised to ~1,700 for v2 scope, raised again for the Plumbline
-rename/build order after a counting bug undercounted the true total —
-PLUMB-PLAN.md §9.6, §9.7).
+Per-repo config is [templates/plumb.toml](templates/plumb.toml) — 5 fixed
+keys, plus a `[baseline]` table `plumb init` writes and maintains, never
+hand-edited. No other configuration exists (PLUMBLINE-PLAN.md §4.0a tracks
+this as a surface budget, alongside the subcommand count, now the more
+binding constraint than raw line count). `plumb loc` checks the ~2,300-line
+budget (raised twice, in the open, each time with the reason recorded —
+PLUMBLINE-PLAN.md §4.0).
 
 ## Development
 
 Plumb holds itself to its own bar: `make lint` (shellcheck) and
-`make test` (125-assertion black-box regression suite in `tests/`, stub
-adapters, no network) — the exact commands G2 discovers in this repo. CI
-runs both on Ubuntu and macOS (bash 3.2, the compatibility floor). Run
-`plumb doctor` to preflight a machine. The suite treats the CLI as a
-black box on purpose: it is the conformance spec for any future port
-(PLUMB-PLAN.md §10 — the language stays shell until a written trigger
-fires).
+`make test` (a black-box regression suite in `tests/`, stub adapters, no
+network — `plumb loc` in this repo shows the current test-line count) — the
+exact commands G2 discovers in this repo. CI runs both on Ubuntu and macOS
+(bash 3.2, the compatibility floor). Run `plumb doctor` to preflight a
+machine. The suite treats the CLI as a black box on purpose: it is the
+conformance spec for any future port (PLUMBLINE-PLAN.md §6 — the language
+stays shell until a written trigger fires).
 
 ## Build order status
 
-| Step | Deliverable | Status |
-|---|---|---|
-| 1 | Layout, gates G0–G3, Claude adapter, single-task flow | ✅ built |
-| 2 | `ctx` tooling (map/sym/grep/doc) + steering rule | — |
-| 3 | Worktree + container isolation | ✅ worktree per task (`<repo>-worktrees/<task>`, branch `task/<name>`); containers pending |
-| 4 | fan-out: parallel implementers per subtask worktree, join, combine | ✅ portable `&`+`wait`; zmx attach pending |
-| 5 | Second adapter + cross-model review | ✅ kiro.sh + `reviewer_model = "adapter/model"` (Copilot pending) |
-| 6 | Writeback to Obsidian vault (decisions/ writeback already in `merge`) | ✅ set `PLUMB_VAULT=/path/to/vault` |
+Tracked in one place, not two: [PLUMBLINE-PLAN.md §4](PLUMBLINE-PLAN.md) is
+the authoritative phased build order (principles, acceptance criteria,
+measured exit gates), so it doesn't drift against a second copy here. As of
+2026-08-08: Phase 1 (sandboxed implementer, `plumb fix`, `plumb run`, the
+baseline ratchet, the doc-line counting fix) has shipped; its own exit gate —
+10 tasks merged through plumb across two real repos — has not (0 of 10).
+Everything past Phase 1 waits on that number, not on more building.

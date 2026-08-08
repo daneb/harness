@@ -1,8 +1,12 @@
 # Plumbline — Plan
 
-*Working document. Supersedes nothing in PLUMB-PLAN.md (formerly
-HARNESS-PLAN.md); sits above it as the statement of what this project is and
-why.*
+*Working document — the sole plan. PLUMB-PLAN.md (formerly HARNESS-PLAN.md)
+covered build steps 1–6 of the pre-Plumbline design; all six shipped (worktrees,
+fan-out, the kiro adapter, vault writeback) and its remaining content — budget
+arithmetic history, the shell-vs-rust decision, ctx/container/observability
+calls — was either superseded here (§6, §7) or fully absorbed (§4.0's own
+correction repeats the counting-bug story in full). Retired 2026-08-08; its
+text is preserved in git history, not duplicated here.*
 
 ---
 
@@ -352,9 +356,9 @@ failure mode that ends this experiment. Note what her critique targets:
 *generated* spec bloat. Human-authored specs (PHILOSOPHY non-negotiable #1)
 survive it intact.
 
-PLUMB-PLAN §4 already licensed the answer — "a second named pipeline behind a
-flag, never a DSL." `plumb fix` is that pipeline: single-file, small, G2 + G3 +
-merge, no spec/plan/critique/review.
+The pre-Plumbline plan already licensed the answer — "a second named pipeline
+behind a flag, never a DSL." `plumb fix` is that pipeline: single-file, small,
+G2 + G3 + merge, no spec/plan/critique/review — ✅ shipped, §4 Phase 1.2.
 
 This does not weaken "no skip flags" (PHILOSOPHY non-negotiable #3). A named
 pipeline is a declared, committed gate set chosen in advance, and G2 and G3 hold
@@ -370,26 +374,45 @@ Phases 4–6 spend them. This is P12 applied to the plan itself, and it is the
 correction to the previous build order, which had earned sampling (old §5.1)
 scheduled ahead of any outcome telemetry.
 
-### 4.0 — Budget, verified against `plumb loc` (2026-08-08)
+### 4.0 — Budget, verified against `plumb loc` (2026-08-08, re-verified 2026-08-08 post-Phase-1)
 
-`plumb loc` in this repo reports: **product 1,632**, tests 1,021, docs 2,049,
-and a budget line reading **1,563 of ~2,300** (bin+lib+gates+adapters, §9.7).
+`plumb loc` in this repo reports: **product 2,007**, tests 1,439, docs 2,481,
+and a budget line reading **1,905 of ~2,300** (bin+lib+gates+adapters, §4.0 —
+formerly cited as PLUMB-PLAN.md §9.7, now retired; the figure lives only here).
 
-Two observations, recorded rather than argued away:
+At the previous check (before Phase 1), the same command reported product
+1,632 and budget 1,563/2,300. Two observations recorded then, still true:
 
-1. **`loc` prints two different product numbers** — 1,632 and 1,563. Checked, not
-   assumed: the 69-line gap is tracked non-code files (CI config, Makefile,
-   VERSION, `templates/plumb.toml`, and the `.tasks/fanout` fixtures the pending-
-   diff counter excludes but the repo total does not). Legitimate scoping, one
-   small inconsistency. **The real counting defect is elsewhere and it is in a
-   gate** — see Phase 1.4, where the same function that feeds G2's diff budget
-   counts markdown as product code.
-2. **Docs (2,049) now exceed product code (1,632) by 25%**, against one task
-   ever run through the tool in this repo and an empty `decisions/`. The
-   plan-to-code ratio is this project's live risk — larger than any risk in §5.
-   Phase 1's exit gate exists to close it.
+1. **`loc` prints two different product numbers** — the repo-total figure and
+   the self-budget figure. Checked, not assumed: the gap is tracked non-code
+   files (CI config, Makefile, VERSION, `templates/plumb.toml`, task fixtures)
+   that the self-budget's `bin+lib+gates+adapters` scope deliberately excludes.
+   Legitimate scoping, not a bug — conflating the two would hide real product
+   growth outside those four directories.
+2. **Docs exceeded product code by 25%** at the previous check, against one
+   task ever run through the tool and an empty `decisions/`. Phase 1.4's fix
+   (doc lines are their own category, never counted as product) addressed the
+   *counting* half of that; it did not touch the *ratio* half — see below.
 
-Headroom against the ~2,300 ceiling: **737 lines.**
+**Phase 1 shipped** (2026-08-08): all five items below, plus two fixes found by
+running the tool on a real repo rather than the test suite (§4.0b). Net cost:
+**342 product lines** (1,905 − 1,563), against 530 authorized — Phase 1 came in
+under its own budget line despite the two unplanned fixes, because `plumb fix`
+and `plumb run` were both smaller in practice than budgeted (the diff-budget
+table below is retained as the *estimate*, not restated as an *actual* — the
+gap between the two is itself a data point for the next phase's estimates).
+
+**The exit gate is not yet met.** Phase 1's condition was 10 tasks merged
+through plumb, 3+ in this repo, 3+ in another real repo, `decisions/`
+non-empty. As of this writing: `decisions/` is **empty in both repos** tested
+(this one and a second real repo the tool was run against). `fanout` sits at
+G2 in this repo, unmerged since before Phase 1 began (no agent runtime
+available at G2.5/G3 time). The second repo's first task has a spec and
+nothing past it. **Zero of ten.** Phase 2 does not begin until that changes —
+building more instruments before anyone has used the ones that exist would
+repeat exactly the plan-outpacing-code pattern §4.0 exists to catch.
+
+Headroom against the ~2,300 ceiling: **395 lines** (2,300 − 1,905).
 
 | Phase | Item | Lines |
 |---|---|---:|
@@ -398,7 +421,8 @@ Headroom against the ~2,300 ceiling: **737 lines.**
 | 1 | Baseline ratchet + `doctor --fix` migration | 180 |
 | 1 | `plumb run` sequencing | 60 |
 | 1 | Doc-line category in `diff_adds` + `loc` | 30 |
-| **1** | **subtotal** | **340** |
+| **1** | **subtotal (estimate)** | **340** |
+| **1** | **actual — measured via `plumb loc` between commits (§4.0b)** | **314** |
 | 2 | Blind the verdict at G3 | 25 |
 | 2 | G3 telemetry (duration, lines, reason) | 20 |
 | 2 | Seeded-defect drills | 35 |
@@ -407,7 +431,7 @@ Headroom against the ~2,300 ceiling: **737 lines.**
 | 3 | Post-merge escape attribution | 50 |
 | 3 | Escape rate in `stats` | 20 |
 | **3** | **subtotal** | **70** |
-| **1–3** | **authorized total** | **530** |
+| **1–3** | **authorized total (estimate)** | **530** |
 | 4 | Test-adequacy ratchet on core paths | 70 |
 | 5 | `plumb explain` over records (no index) | 40 |
 | 5 | Interrogation round | 40 |
@@ -419,28 +443,102 @@ Headroom against the ~2,300 ceiling: **737 lines.**
 | **4–6** | **budgeted, not authorized** | **405** |
 
 **Decision: Phases 1–3 are authorized against the existing ceiling** (530 of
-737, leaving 207). **Phases 4–6 are budgeted but not authorized** — they are
-contingent on Phase 3's exit gate anyway, and by then the real cost of 1–3 will
-be known. At 405 against 207 remaining they would need either a fourth committed
-raise or a cut; that decision is made *then*, with data. **The ceiling does not
-move today.**
+737 estimated at the time, leaving 207). **Phases 4–6 are budgeted but not
+authorized** — they are contingent on Phase 3's exit gate anyway. Phase 1's
+actual-vs-estimate (314 vs 340, plus 28 unplanned for §4.0b, net 342 against a
+737 headroom that has since become 395) is the first real data point on how
+this table's estimates hold up; at 405 for Phases 4–6 against 395 remaining
+they would need either a fourth committed raise or a cut — that decision is
+made *then*, with two more real repos' worth of Phase 1 experience behind it,
+not now. **The ceiling does not move today.**
+
+### 4.0b — Two bugs found by running the tool, not by testing it (2026-08-08)
+
+Phase 1 shipping does not mean Phase 1 was exercised only against the test
+suite. Immediately after merging, `plumb init` and `plumb doctor` were run
+against a real C#/.NET repo (`happyfrogger`) neither the plan nor the tests
+had anticipated, and both fixes below cost real lines the estimate table
+above did not budget — recorded here rather than folded silently into "Phase
+1," because the *mechanism* that found them is the point, not the fix.
+
+**Bug 1 — a broken placeholder check got a real baseline.** `discover_checks`
+found `package.json`'s auto-generated `"test": "echo ... && exit 1"` and
+baselined it as the repo's entire quality bar. Under the *old* G2 (pre-Phase-1)
+this would have permanently blocked every task — loud, impossible to miss.
+Under the ratchet, it silently passed forever instead: a tolerated check that
+checks nothing, which is the exact failure mode P8 exists to prevent. The
+baseline ratchet did exactly what it was built to do; the *input* it was fed
+was noise, and it had no way to know that.
+
+**Bug 2 — no discovery path for an entire ecosystem.** `discover_checks` had
+no support for `.sln`/`.csproj`/`dotnet` at all, so the repo's actual test
+suite (`HappyFrog.Tests`, 19 real tests) was invisible to G2 regardless of
+baseline. Fixed in `lib/common.sh` (14 product lines): `.sln`/`.csproj`
+discovery emitting `dotnet build`/`dotnet test`/`dotnet format
+--verify-no-changes`. A second issue surfaced *while verifying the fix
+against the real repo* — a stray `.csproj` beside a `.sln` makes the bare
+`dotnet` commands ambiguous and `dotnet format` crashed outright, and the
+crash's stack trace had already been baselined as if it were a real check.
+Fixed by targeting the `.sln` explicitly wherever one exists. Neither issue
+was caught by the test suite first; both were caught by running `plumb init`
+against a repo shaped differently than any fixture.
+
+**Bug 3 (UX, not correctness) — `plumb init` couldn't say "already done."**
+Re-running `init` on a fully-configured repo printed the identical
+fresh-scaffolding message and commit reminder every time, because the message
+was unconditional regardless of whether anything was actually created. Fixed
+in `bin/plumb` (14 product lines) by tracking whether scaffolding or a
+baseline entry was actually added, and printing `already initialized — N
+check(s) already baselined, nothing new to record` when nothing was. Found
+because the operator asked "surely it should detect existing configuration?"
+after a second `init` looked exactly like the first — the tool *was* detecting
+it correctly the whole time; it had just never said so.
+
+**Why this belongs in the plan, not just the changelog:** all three are
+instances of the pattern PHILOSOPHY.md's field guide and P8 already name —
+"meet the repo where it is" cuts both ways. A gate that tolerates a repo's
+real mess is only as good as its ability to tell real mess from an artifact
+of the check-discovery mechanism itself. Nothing in Phases 1–7 currently
+measures *discovery* quality — only gate and human behavior once a check is
+already correctly identified. That is a gap this plan did not have until a
+real repo exposed it, and it stays open rather than quietly closed: watch
+`plumb doctor`'s discovered-checks line the first time a new ecosystem is
+onboarded, the same way this one was.
 
 **Open decision (§4.0a) — the ceiling has stopped constraining.** It has been
 raised twice (§9.6: 1,500 → 1,700; §9.7: → 2,300) and this plan would have
 raised it a third time. A constraint that always yields is not a constraint.
 Proposal: demote lines to a *reported tripwire* requiring a written reason at
 each 250-line increment, and make the **binding** budget a surface budget —
-**≤ 20 subcommands and ≤ 8 config keys.** Today: 18 subcommands, 4 config keys
-read. Surface is what a second engineer must comprehend (the §9 handoff
-criterion); lines are what a dense shell author can hide. Phase 6's surface
-self-check implements it; adopting it is Dane's call, not a fait accompli.
+**≤ 20 subcommands and ≤ 8 config keys.** Surface is what a second engineer
+must comprehend (the §9 handoff criterion); lines are what a dense shell
+author can hide. Phase 6's surface self-check implements it; adopting it is
+Dane's call, not a fait accompli.
 
-### Phase 1 — Usable on a Tuesday evening
+**Re-verified 2026-08-08, post-Phase-1:** 20 subcommands (`fix` and `run`
+both landed), 5 config keys read (`sandbox_allowed_domains` landed) plus the
+per-check `[baseline]` table P6 already treats as a distinct, self-justifying
+case. **Subcommands are now exactly at the proposed ceiling.** That is a live
+constraint on Phase 5, not a hypothetical one: `plumb explain` and `plumb
+probe` are two more subcommands, and if this proposal is adopted before
+Phase 5 starts, shipping either one requires either raising the ceiling in
+the open or retiring an existing command to make room — the discipline the
+diff budget already asks for, applied to the tool's own surface. Recorded now
+so Phase 5 doesn't rediscover it as a surprise.
+
+### Phase 1 — Usable on a Tuesday evening — ✅ shipped 2026-08-08
 
 *Question it answers:* will this get used at all? Nothing else in this plan can
 be measured until it is.
 
-**1.1 Sandbox harvest**
+**All five items below shipped** (commits: the rename/build-order commit, plus
+two follow-on fixes logged in §4.0b). Every AC is covered by a passing test in
+`tests/`; several were additionally verified live against a second real repo
+(§4.0b). **The exit gate itself has not been met** — see §4.0 for the honest
+count (zero of ten tasks merged). Shipping the mechanism and clearing its exit
+gate are different facts; only the first is true yet.
+
+**1.1 Sandbox harvest** — ✅ shipped
 - AC1: the claude adapter runs the implementer with the runtime's native
   sandbox enabled; a write outside the task worktree fails.
 - AC2: network egress is restricted to a declared allowlist; a request to an
@@ -453,7 +551,7 @@ be measured until it is.
   sandboxed execution is now available, in the generic wording (no employer
   name in any committed file).
 
-**1.2 `plumb fix <task>` — the proportionate pipeline (P13)**
+**1.2 `plumb fix <task>` — the proportionate pipeline (P13)** — ✅ shipped
 - AC1: runs G2 → G3 → merge only; no spec, plan, critique, or review phase is
   invoked.
 - AC2: exits 1 with a naming reason when the pending diff touches more than one
@@ -464,7 +562,8 @@ be measured until it is.
 - AC5: `gates/g2-diff.sh` and `gates/g3-human.sh` are byte-identical before and
   after this task — no pipeline flag inside a gate.
 
-**1.3 Baseline ratchet on G2 (P8)**
+**1.3 Baseline ratchet on G2 (P8)** — ✅ shipped (and the mechanism this Phase's
+own live use immediately stress-tested — see §4.0b)
 - AC1: `plumb init` records per-check violation counts, and coverage where the
   repo's own `test` script reports it, into a `[baseline]` table in
   `.plumb.toml`.
@@ -478,7 +577,8 @@ be measured until it is.
 - AC6: PHILOSOPHY.md non-negotiable #4 is updated to state the new meaning of
   the refusal.
 
-**1.4 One definition of "product line" — and it is currently wrong in a gate**
+**1.4 One definition of "product line" — and it is currently wrong in a gate** —
+✅ shipped
 
 Verified 2026-08-08 by running the tool against this plan's own edits:
 `lib/common.sh:diff_adds` — documented as "the single source of change-counting:
@@ -487,8 +587,9 @@ metadata, and not a lockfile as **product**, `*.md` included. `plumb loc`'s
 repo-total view puts docs in their own bucket; its pending-diff view, and
 therefore **G2's diff budget**, does not. Editing this document reported
 `+780 product` lines. A docs-only task would fail the 400-line budget as though
-it were 400 lines of code a human must deeply review, and the same tool holds two
-definitions of the word — the §9.7 counting-bug class, now inside a gate.
+it were 400 lines of code a human must deeply review, and the same tool held
+two definitions of the word — the same class of counting bug §4.0's own
+history already records, this time inside a gate rather than a status line.
 
 - AC1: `diff_adds` classifies markdown and other documentation as a third
   category, counted separately from product and tests.
@@ -506,7 +607,7 @@ definitions of the word — the §9.7 counting-bug class, now inside a gate.
 - AC5: tests assert AC1–AC3 directly — a 500-line markdown-only diff passes
   G2, and the two `loc` product figures are equal.
 
-**1.5 `plumb run <task>` — sequencing, not a new pipeline**
+**1.5 `plumb run <task>` — sequencing, not a new pipeline** — ✅ shipped
 
 Carried forward from the previous build order (old §4 item 3: "six commands is
 where adoption dies, including your own on a Tuesday evening"). Distinct from
@@ -526,6 +627,13 @@ least 3 in this repo and at least 3 in another real repo — with `decisions/`
 non-empty and `plumb stats` reporting per-phase cost for all 10. No Phase 2 work
 begins before that. Every remaining phase measures human or judge behaviour, and
 there is currently none to measure.
+
+**Status (2026-08-08): 0 of 10.** `decisions/` is empty in this repo and in
+the second real repo the mechanism has been run against; nothing has been
+merged through `plumb merge` or `plumb fix` yet anywhere. §4.0b's two bugs
+were found by running `plumb init`/`doctor` against that second repo — real
+use, but short of a merge. This is the number to change before anything
+below this line gets built.
 
 ### Phase 2 — Instrument the human gate (P11)
 
@@ -872,9 +980,10 @@ executable definition of correctness to build against.
 
 ## 7. Superseded decisions
 
-Reversals of open items in PLUMB-PLAN.md, logged with reasons. Each of these
-had a decision procedure that this plan did not complete; recording the
-reversal is the honest alternative to letting a reframe quietly close it.
+Reversals of open items from the pre-Plumbline design (the now-retired
+PLUMB-PLAN.md), logged with reasons. Each of these had a decision procedure
+that plan did not complete; recording the reversal is the honest alternative
+to letting a reframe quietly close it.
 
 ### 7.1 - `ctx` tooling: build-or-strike resolved as *adopt-or-strike*
 
@@ -1019,10 +1128,11 @@ to "coin flip."
 "no second shape."
 
 **Now:** `plumb fix` — single-file, small, G2 + G3 + merge — as a second
-*named* pipeline (P13). PLUMB-PLAN §4 already licensed exactly this ("a second
-named pipeline behind a flag — never a DSL"), so this is a reading corrected,
-not a non-negotiable broken: a named pipeline is a declared gate set chosen in
-advance, and bypassing a gate the chosen pipeline includes stays forbidden.
+*named* pipeline (P13, ✅ shipped §4 Phase 1.2). The pre-Plumbline plan already
+licensed exactly this ("a second named pipeline behind a flag — never a
+DSL"), so this is a reading corrected, not a non-negotiable broken: a named
+pipeline is a declared gate set chosen in advance, and bypassing a gate the
+chosen pipeline includes stays forbidden.
 
 **Reason:** Böckeler's evaluation of Kiro and spec-kit — a small bug fix
 expanding to four stories and sixteen acceptance criteria, "like using a

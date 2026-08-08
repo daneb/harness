@@ -5,8 +5,8 @@ happens, you know why the refusal is correct and what the effective response
 is. Read it once before your first task; return to the field guide whenever
 a gate blocks you.
 
-([PLUMB-PLAN.md](PLUMB-PLAN.md) is the design; [README.md](README.md) is
-the reference; `templates/PRINCIPLES.md` is the pocket version of this.)
+([PLUMBLINE-PLAN.md](PLUMBLINE-PLAN.md) is the design; [README.md](README.md)
+is the reference; `templates/PRINCIPLES.md` is the pocket version of this.)
 
 ---
 
@@ -75,11 +75,12 @@ any of them is not a feature request; it is a different tool.
    immediately before G3, because comprehension is built by asking, not by
    reading (PLUMBLINE-PLAN.md P4). It concentrates judgment at G3; it does not
    smear it across the middle.
-7. **Small stays small.** ~2,300 product lines (v1 was ~1,500; raised to
-   ~1,700 for v2 scope, then again — in the open — for the Plumbline
-   rename/build order, PLUMB-PLAN §9.6, §9.7), a four-key config, three-ish
-   roles. Every addition is argued against the budget, and deletion is a
-   first-class operation.
+7. **Small stays small.** ~2,300 product lines (raised twice, in the open,
+   each with the reason recorded — PLUMBLINE-PLAN.md §4.0), a five-key config
+   plus the `[baseline]` table `plumb init` maintains, three-ish roles. Every
+   addition is argued against the budget — lines and, increasingly, the
+   surface a second engineer must hold in their head (subcommand and config-key
+   counts, §4.0a) — and deletion is a first-class operation.
 
 ## Why each rule exists
 

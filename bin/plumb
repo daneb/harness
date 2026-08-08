@@ -758,7 +758,7 @@ EOF2
     if [ "$root" = "$PLUMB_HOME" ]; then
       b=$(cat "$PLUMB_HOME"/bin/plumb "$PLUMB_HOME"/lib/*.sh "$PLUMB_HOME"/lib/*.py \
               "$PLUMB_HOME"/gates/*.sh "$PLUMB_HOME"/adapters/*.sh | wc -l | tr -d ' ')
-    echo "budget:  $b of ~2300 (bin+lib+gates+adapters — PLUMB-PLAN.md §9.7)"
+    echo "budget:  $b of ~2300 (bin+lib+gates+adapters — PLUMBLINE-PLAN.md §4.0)"
     fi
     ;;
   help|-h|--help) usage ;;
