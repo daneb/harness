@@ -93,6 +93,20 @@ PY
     echo "go vet ./..."
     echo "go test ./..."
   fi
+  # A .sln is targeted explicitly: a stray .csproj alongside it (a project
+  # dotnet would otherwise also find) makes the bare command ambiguous and
+  # dotnet refuses to guess. Only the .csproj-only case leaves it implicit,
+  # where a single project resolves unambiguously. First .sln wins if several exist.
+  if ls "$d"/*.sln >/dev/null 2>&1; then
+    sln=$(basename "$(find "$d" -maxdepth 1 -name '*.sln' -print -quit)")
+    echo "dotnet build \"$sln\""
+    echo "dotnet test \"$sln\""
+    dotnet format --version >/dev/null 2>&1 && echo "dotnet format \"$sln\" --verify-no-changes"
+  elif ls "$d"/*.csproj >/dev/null 2>&1; then
+    echo "dotnet build"
+    echo "dotnet test"
+    dotnet format --version >/dev/null 2>&1 && echo "dotnet format --verify-no-changes"
+  fi
   if [ -f "$d/pyproject.toml" ]; then
     if grep -q '\[tool\.ruff' "$d/pyproject.toml"; then echo "ruff check ."; fi
     if grep -q '\[tool\.mypy' "$d/pyproject.toml"; then echo "mypy ."; fi

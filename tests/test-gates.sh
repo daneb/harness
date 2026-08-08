@@ -156,6 +156,64 @@ ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "500 deleted free"
 printf 'a\nb\nc\nd\ne\n' >> src/app.sh
 no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "adds 5 product lines"
 
+t "G2 discovers a dotnet project via a .csproj"
+mkrepo notool; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/dotnet" <<'EOF'
+#!/bin/bash
+case "$1" in
+  build) echo "Build succeeded." ;;
+  test)  echo "Passed!" ;;
+  *) exit 1 ;;   # e.g. `format --version` — not "installed" in this stub
+esac
+EOF
+chmod +x "$TESTTMP/bin/dotnet"
+echo '<Project Sdk="Microsoft.NET.Sdk"></Project>' > App.csproj
+printf '[baseline]\ndotnet_build_lines = 1\ndotnet_test_lines = 1\n' > .plumb.toml
+git add -A; git commit -qm dotnet
+echo '# ok' >> src/app.sh
+PATH="$TESTTMP/bin:$PATH" ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+has "dotnet build"; has "dotnet test"
+
+t "G2 discovers a dotnet project via a .sln, targeting it explicitly"
+mkrepo notool; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/dotnet" <<'EOF'
+#!/bin/bash
+case "$1" in
+  build) echo "Build succeeded." ;;
+  test)  echo "Passed!" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$TESTTMP/bin/dotnet"
+echo 'Microsoft Visual Studio Solution File' > App.sln
+printf '[baseline]\ndotnet_build_App_sln_lines = 1\ndotnet_test_App_sln_lines = 1\n' > .plumb.toml
+git add -A; git commit -qm dotnet
+echo '# ok' >> src/app.sh
+PATH="$TESTTMP/bin:$PATH" ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+has 'dotnet build "App.sln"'; has 'dotnet test "App.sln"'
+
+t "G2 explicitly targets the .sln even when a stray .csproj sits beside it (avoids dotnet's ambiguity error)"
+mkrepo notool; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/dotnet" <<'EOF'
+#!/bin/bash
+case "$1" in
+  build|test)
+    [ "$2" = "App.sln" ] || { echo "ambiguous: no target given" >&2; exit 1; }
+    echo "ok: $1 $2" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$TESTTMP/bin/dotnet"
+echo 'Microsoft Visual Studio Solution File' > App.sln
+echo '<Project Sdk="Microsoft.NET.Sdk"></Project>' > App.csproj
+printf '[baseline]\ndotnet_build_App_sln_lines = 1\ndotnet_test_App_sln_lines = 1\n' > .plumb.toml
+git add -A; git commit -qm dotnet
+echo '# ok' >> src/app.sh
+PATH="$TESTTMP/bin:$PATH" ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+
 t "G2 discovers monorepo sub-package toolchains"
 mkrepo notool; mktask x
 echo '{"name":"m","workspaces":["packages/*"]}' > package.json
