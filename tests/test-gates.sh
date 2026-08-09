@@ -43,6 +43,23 @@ mkrepo; mktask x; edit .tasks/x/PLAN.md "- greet" "- greet
 - imaginary_fn"
 no "$G/g1-plan.sh" "$PWD/.tasks/x" "$PWD"; has "unknown symbol"
 
+# Regression: the check matched the literal "name()", so a zero-arg function
+# passed and any function taking a parameter was called a hallucination.
+t "G1 matches a function symbol by identifier, not by call signature"
+mkrepo; mktask x
+printf 'function setTheme(t) { return t; }\nfunction currentTheme() { return 1; }\n' > src/theme.js
+git add -A; git commit -qm theme
+edit .tasks/x/PLAN.md "- greet" "- greet
+- currentTheme()
+- setTheme()"
+ok "$G/g1-plan.sh" "$PWD/.tasks/x" "$PWD"
+
+t "G1 still catches a hallucinated function despite the parens"
+mkrepo; mktask x
+edit .tasks/x/PLAN.md "- greet" "- greet
+- imaginaryFn()"
+no "$G/g1-plan.sh" "$PWD/.tasks/x" "$PWD"; has "unknown symbol: imaginaryFn"
+
 t "G1 refuses overlapping scopes on fan-out"
 mkrepo; mktask x
 cat >> .tasks/x/PLAN.md <<'EOF'
@@ -298,7 +315,22 @@ has "may only increase"
 
 t "G2 passes in-scope, in-budget work and runs the checks"
 mkrepo; mktask x; echo '# ok' >> src/app.sh
-ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"; has "lint ok"
+ok "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+has "make lint — passed"; has "make test — passed"
+filehas .tasks/x/report/g2-check-make_lint.log "lint ok"   # output kept on disk, not on screen
+
+# A baselined check can be hundreds of already-accepted violations. Printing
+# them next to the one check that failed is what made a G2 failure unreadable.
+t "G2 prints the failing check's output, not a passing one's"
+mkrepo notool; mktask x
+printf 'lint:\n\t@echo ACCEPTED-NOISE; echo ACCEPTED-NOISE2; exit 1\ntest:\n\t@echo REAL-FAILURE; exit 1\n' > Makefile
+printf '[baseline]\nmake_lint_lines = 3\nmake_test_lines = 0\n' > .plumb.toml
+git add -A; git commit -qm mk
+echo '# ok' >> src/app.sh
+no "$G/g2-diff.sh" "$PWD/.tasks/x" "$PWD"
+has "REAL-FAILURE"                                          # the regression is shown
+if printf '%s' "$OUT" | grep -q "ACCEPTED-NOISE"; then fail "a within-baseline check dumped its output"; else pass; fi
+has "regressed past baseline:"; has "make test"             # the failure is named
 
 # ---------- G2.5 ----------
 t "G2.5 refuses a missing review"

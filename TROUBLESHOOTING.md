@@ -147,12 +147,27 @@ nothing that leaves no diff.
 **On the claude adapter, this is now closed by the runtime, not by plumb.**
 Claude Code ships native OS-level sandboxing (Seatbelt on macOS, bubblewrap on
 Linux/WSL2), and `plumb implement` enables it for the implementer role: writes
-confined to the task's worktree, network egress denied outside
-`sandbox_allowed_domains` in `.plumb.toml` (empty by default — no escape
-hatch, no silent fallback if the sandbox can't start). `plumb doctor` reports
-`sandbox: enabled` when this is active, or names why not (`unavailable` —
-missing bubblewrap/socat or an unsupported platform; `disabled` — you set
-`PLUMB_SANDBOX=off`). See PLUMBLINE-PLAN.md §7.4.
+confined to the task's worktree, network egress denied outside the allowlist,
+no escape hatch and no silent fallback if the sandbox can't start.
+
+The allowlist is **derived from your toolchain**, not left to you to guess:
+plumb adds the registry the repo's own build reaches (nuget / npm / crates /
+goproxy / pypi, from the same file signals that pick the quality bar) and
+unions it with `sandbox_allowed_domains`, which is for private feeds only.
+Local port binding is permitted — it grants no egress, and without it a test
+host that talks to its child over a socket (.NET's VSTest, most dev servers)
+cannot start at all.
+
+Both of those exist because the failure mode isn't a leak, it's abandonment:
+an allowlist that omits the build's own registry doesn't confine the agent, it
+blackholes every command into a timeout until someone sets `PLUMB_SANDBOX=off`
+— and then there is no sandbox at all.
+
+`plumb doctor` prints the effective allowlist, probes whether the first host is
+actually reachable from this machine (an unreachable registry looks identical
+to a sandbox fault from inside), and reports loopback. It names why the sandbox
+is off when it is (`unavailable` — missing bubblewrap/socat or an unsupported
+platform; `disabled` — you set `PLUMB_SANDBOX=off`). See PLUMBLINE-PLAN.md §7.4.
 
 **On the kiro adapter, the gap is still open.** Kiro has no native sandbox
 equivalent; its command allowlists are containment, not confinement — an

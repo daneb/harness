@@ -89,8 +89,18 @@ run_kiro() {
   local tsf="$td/report/$role${sub:+-$sub}-transcript.kiro.txt" t0 mjson esc full_prompt credits dur
   full_prompt="$(printf 'YOUR ROLE AND OUTPUT CONTRACT — follow exactly:\n\n%s\n\n---\n\nYour shell already runs at the repository root. Never prefix commands with cd — the command allowlist matches from the first word.\n\nTASK:\n%s' "$(cat "$sys")" "$prompt")"
   t0=$(date +%s)
+  local kpid krc=0
+  set -m   # own process group, so the watchdog can signal the CLI, not just us
   (cd "$wd" && "$KIRO_BIN" chat --no-interactive --agent "$agent" "$full_prompt") \
-    > "$tsf" 2> "$td/report/$role${sub:+-$sub}-kiro.err" \
+    > "$tsf" 2> "$td/report/$role${sub:+-$sub}-kiro.err" &
+  kpid=$!
+  set +m
+  agent_trap_interrupt "$kpid"
+  agent_watch "$kpid" "$tsf" "$role${sub:+ [$sub]}"
+  agent_deadline "$kpid" "$(cfg "$(repo_root "$wd")" agent_timeout_secs 3600)"
+  wait "$kpid" || krc=$?
+  agent_unwatch; agent_untrap
+  [ "$krc" -eq 0 ] \
     || die "kiro run failed — see $rel/report/$role${sub:+-$sub}-kiro.err"
   # THIS run's config failing to load means a silent fallback to default
   # permissions — refuse the output. Other agents' config errors are noise.
@@ -148,6 +158,10 @@ there, relative to it. NEVER write to an absolute path or a sibling directory \
 (e.g. ../../pw-bootstrap); that corrupts the isolated worktree. \
 Touch only files within your task's declared Scope. Run this repo's own \
 lint/tests before finishing. Leave all changes uncommitted."
+    [ -n "${PLUMB_G2_RETRY:-}" ] && prompt="$prompt A previous attempt FAILED \
+gate G2. Its full output — including this repo's own lint/typecheck/test \
+results — is $td/report/g2.log. Read it FIRST and fix exactly what failed; \
+those failures are the definition of what is wrong right now."
     [ -f "$td/report/g3-feedback.md" ] && prompt="$prompt A previous attempt was \
 rejected by the human reviewer; read $td/report/g3-feedback.md and address it."
     [ -f "$td/report/review.md" ] && prompt="$prompt Prior reviewer findings are \

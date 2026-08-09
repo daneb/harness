@@ -95,23 +95,54 @@ ensure_wt() {
   fi
 }
 
-# bootstrap_wt <wt> — a fresh worktree has tracked files only; install the
-# repo's own declared dependencies (the lockfile names the tool). No lockfile
-# or no tool → skip silently; the repo declared nothing to install.
+# bootstrap_wt <wt> — a fresh worktree has tracked files only, and the
+# implementer that follows runs sandboxed with no network. Whatever the build
+# needs must be fetched HERE, outside the sandbox, or the agent spends its run
+# fighting a denied registry — and a package manager that fails offline can
+# persist that failure into the worktree (NuGet records a failed audit in obj/
+# and every later build replays it, inflating output past G2's baseline).
+# No lockfile or no tool → skip silently; the repo declared nothing to install.
 bootstrap_wt() {
   local w="$1" blog
   blog="$td/report/bootstrap-$(basename "$w").log"
-  [ -d "$w/node_modules" ] && return 0
-  if [ -f "$w/package-lock.json" ] && command -v npm >/dev/null 2>&1; then
-    info "worktree bootstrap: npm ci (fresh checkout has no node_modules)"
-    (cd "$w" && npm ci) > "$blog" 2>&1 || die "worktree bootstrap failed — see $blog"
-  elif [ -f "$w/pnpm-lock.yaml" ] && command -v pnpm >/dev/null 2>&1; then
-    info "worktree bootstrap: pnpm install --frozen-lockfile"
-    (cd "$w" && pnpm install --frozen-lockfile) > "$blog" 2>&1 || die "worktree bootstrap failed — see $blog"
-  elif [ -f "$w/yarn.lock" ] && command -v yarn >/dev/null 2>&1; then
-    info "worktree bootstrap: yarn install --frozen-lockfile"
-    (cd "$w" && yarn install --frozen-lockfile) > "$blog" 2>&1 || die "worktree bootstrap failed — see $blog"
+  # Every ecosystem present is bootstrapped, not just the first: a repo is often
+  # several at once (a .NET site whose assets are built by npm), and
+  # node_modules existing says nothing about whether NuGet has been restored.
+  if [ ! -d "$w/node_modules" ]; then
+    if [ -f "$w/package-lock.json" ] && command -v npm >/dev/null 2>&1; then
+      boot_step "$w" "$blog" "npm ci (fresh checkout has no node_modules)" npm ci
+    elif [ -f "$w/pnpm-lock.yaml" ] && command -v pnpm >/dev/null 2>&1; then
+      boot_step "$w" "$blog" "pnpm install --frozen-lockfile" pnpm install --frozen-lockfile
+    elif [ -f "$w/yarn.lock" ] && command -v yarn >/dev/null 2>&1; then
+      boot_step "$w" "$blog" "yarn install --frozen-lockfile" yarn install --frozen-lockfile
+    fi
   fi
+  # Globs checked separately: `ls *.sln *.csproj` exits non-zero when EITHER
+  # pattern is unmatched, which silently skips every .csproj-only repo.
+  if command -v dotnet >/dev/null 2>&1 \
+     && { ls "$w"/*.sln >/dev/null 2>&1 || ls "$w"/*.csproj >/dev/null 2>&1; }; then
+    boot_step "$w" "$blog" "dotnet restore" dotnet restore
+  fi
+  if [ -f "$w/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+    boot_step "$w" "$blog" "cargo fetch" cargo fetch
+  fi
+  if [ -f "$w/go.mod" ] && command -v go >/dev/null 2>&1; then
+    boot_step "$w" "$blog" "go mod download" go mod download
+  fi
+  if [ -f "$w/uv.lock" ] && command -v uv >/dev/null 2>&1; then
+    boot_step "$w" "$blog" "uv sync" uv sync
+  elif [ -f "$w/poetry.lock" ] && command -v poetry >/dev/null 2>&1; then
+    boot_step "$w" "$blog" "poetry install" poetry install
+  fi
+}
+
+# boot_step <wt> <log> <label> <cmd...> — one bootstrap command, appended to the
+# shared log so a multi-ecosystem repo leaves one readable trail.
+boot_step() {
+  local w="$1" blog="$2" label="$3"; shift 3
+  info "worktree bootstrap: $label"
+  (cd "$w" && "$@") >> "$blog" 2>&1 \
+    || die "worktree bootstrap failed ($label) — see $blog"
 }
 
 # fan_out <feature-worktree> — parallel implementers for a multi-task plan;
@@ -472,6 +503,15 @@ EOF3
     need_task "${1:-}"
     require_adapter
     require_pass g0; require_pass g1
+    # Snapshot BEFORE invalidating: a g2 log with no pass marker means the last
+    # G2 run failed, and the implementer must be told. Read after
+    # invalidate_from and it would look like a failure on every single run.
+    PLUMB_G2_RETRY=""
+    if [ -f "$td/report/g2.log" ] && [ ! -f "$td/report/g2.pass" ]; then
+      PLUMB_G2_RETRY=1
+      info "retry: last G2 failed — the implementer gets report/g2.log"
+    fi
+    export PLUMB_G2_RETRY
     invalidate_from g2
     wt="$(wt_path)"
     if [ ! -d "$wt" ]; then
@@ -481,7 +521,10 @@ EOF3
     bootstrap_wt "$wt"
     # Sandbox harvest (P7): read from $root, the metadata root — a worktree's
     # checked-out .plumb.toml may lag the real one (same reasoning as G2's budget read).
-    PLUMB_SANDBOX_DOMAINS="$(cfg "$root" sandbox_allowed_domains "")"
+    # Declared domains PLUS the registries this repo's toolchain reaches — an
+    # allowlist that omits them doesn't confine the agent, it just makes every
+    # build command hang on a blackholed connection.
+    PLUMB_SANDBOX_DOMAINS="$(cfg "$root" sandbox_allowed_domains "") $(toolchain_domains "$root" | tr '\n' ' ')"
     export PLUMB_SANDBOX_DOMAINS
     # Isolation leak guard: an agent can write outside its worktree (worktrees
     # isolate, they don't confine). Snapshot main before/after; new non-metadata
@@ -772,7 +815,28 @@ EOF2
           enabled)     ck ok   "sandbox" "enabled — implementer confined to its worktree, network denied outside sandbox_allowed_domains" ;;
           disabled)    ck warn "sandbox" "disabled (PLUMB_SANDBOX=off) — implementer runs unconfined" ;;
           unavailable) ck warn "sandbox" "unavailable on this machine (missing bubblewrap/socat, or an unsupported platform) — implementer runs unconfined" ;;
-        esac ;;
+        esac
+        # Report the allowlist the implementer will actually get, then probe it.
+        # A registry this host cannot reach looks identical to a sandbox fault
+        # from inside the sandbox — say which it is here, before a run burns on
+        # it. Local binding is reported because a runner that cannot bind
+        # (VSTest, dev servers) fails in a way that reads as a code defect.
+        if [ "$sb" = "enabled" ] && [ -n "${r:-}" ]; then
+          derived=$(toolchain_domains "$r" | tr '\n' ' ')
+          allow=$(echo "$(cfg "$r" sandbox_allowed_domains "") $derived" | tr ',' ' ' | xargs -n1 2>/dev/null | sort -u | tr '\n' ' ')
+          if [ -n "$allow" ]; then
+            ck ok "sandbox allowlist" "$allow"
+            probe=$(printf '%s' "$allow" | awk '{print $1}')
+            if command -v curl >/dev/null 2>&1 && [ -n "$probe" ]; then
+              if curl -sS -o /dev/null --max-time 6 "https://$probe" 2>/dev/null
+              then ck ok   "sandbox egress" "$probe reachable"
+              else ck warn "sandbox egress" "$probe unreachable from this host — no allowlist can fix that; builds will stall inside the sandbox"; fi
+            fi
+          else
+            ck ok "sandbox allowlist" "empty — this repo's toolchain needs no registry at build time"
+          fi
+          ck ok "sandbox loopback" "local binding allowed — test hosts and dev servers that bind a port can start"
+        fi ;;
       kiro)
         if command -v kiro-cli >/dev/null 2>&1 || command -v kiro >/dev/null 2>&1 || [ -x "${KIRO_BIN:-/nonexistent}" ]; then ck ok "kiro CLI"
         else ck fail "kiro CLI" "not on PATH (set KIRO_BIN to override)"; fi

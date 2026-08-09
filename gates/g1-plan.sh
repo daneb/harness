@@ -42,6 +42,12 @@ EOF
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
     sym="${entry%% *}"
+    # Match the identifier, not the call signature. A function is written
+    # "setTheme()" in a plan but declared "setTheme(t)" in source, so a literal
+    # match on the parens is arity-sensitive: it passes zero-arg functions and
+    # calls every other one a hallucination. -w still requires a whole word.
+    sym="${sym%%(*}"
+    [ -n "$sym" ] || continue
     if command -v rg >/dev/null 2>&1; then
       rg -q -w -F "$sym" "$root" -g '!.tasks' -g '!decisions' \
         || { echo "G1: task '$t' references unknown symbol: $sym (hallucination?)" >&2; fail=1; }

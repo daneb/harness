@@ -177,6 +177,89 @@ PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro run plumb doctor
 if [ "$RC" -eq 0 ]; then pass; else fail "doctor failed on healthy kiro setup"; fi
 has "no native sandbox equivalent"
 
+# Regression: adding the heartbeat put the agent in its own process group and
+# the watcher in an ignore-SIGINT background job, so ^C returned the prompt
+# while both kept running and the watcher kept printing into the user's shell.
+# Run in the FOREGROUND and signal with INT — a backgrounded adapter has SIGINT
+# ignored, which would make this pass for the wrong reason.
+t "an interrupt stops the agent and its watcher, not just the wrapper"
+mkrepo; mktask x
+mkdir -p "$TESTTMP/bin"
+printf '#!/bin/bash\nsleep 200\n' > "$TESTTMP/bin/claude"; chmod +x "$TESTTMP/bin/claude"
+( sleep 3; pkill -INT -f "claude.sh planner" ) &
+PATH="$TESTTMP/bin:$PATH" PLUMB_HEARTBEAT_SECS=1 \
+  rc 130 "$A/claude.sh" planner "$PWD/.tasks/x" "$PWD"
+has "interrupted — agent stopped"
+sleep 1
+if pgrep -f "sleep 200" >/dev/null 2>&1; then fail "agent survived the interrupt"; else pass; fi
+pkill -f "sleep 200" 2>/dev/null || true
+
+# The 13-minute run: every sandboxed dotnet command reached NuGet and was
+# blackholed into a timeout. The allowlist is now derived from the toolchain.
+t "the sandbox allowlist is derived from the repo's own toolchain"
+mkrepo
+printf '<Project/>\n' > App.csproj
+run plumb doctor
+has "sandbox allowlist"; has "api.nuget.org"
+has "sandbox loopback"
+
+t "declared domains and derived registries are unioned, not replaced"
+mkrepo
+printf '<Project/>\n' > App.csproj
+printf 'sandbox_allowed_domains = "nuget.mycorp.internal"\n' >> .plumb.toml
+run plumb doctor
+has "nuget.mycorp.internal"; has "api.nuget.org"
+
+t "a repo whose toolchain needs no registry gets an empty allowlist"
+mkrepo notool
+git add -A; git commit -qm bare --allow-empty
+run plumb doctor
+has "needs no registry"
+
+t "toolchain_domains maps each ecosystem to its registry"
+mkrepo notool
+printf '<Project/>\n' > App.csproj;        run echo "$(toolchain_domains "$PWD")"; has "api.nuget.org"
+printf '[package]\n' > Cargo.toml;         run echo "$(toolchain_domains "$PWD")"; has "crates.io"
+printf 'module x\n' > go.mod;              run echo "$(toolchain_domains "$PWD")"; has "proxy.golang.org"
+printf '{}\n' > package-lock.json;         run echo "$(toolchain_domains "$PWD")"; has "registry.npmjs.org"
+
+t "sandbox settings request local binding and a strict, deduped allowlist"
+mkrepo
+ok python3 -c "
+import json,subprocess,sys
+out = subprocess.run(['bash','-c',
+  'source $PROOT/lib/common.sh; sandbox_settings_json \"api.nuget.org, api.nuget.org pypi.org\"'],
+  capture_output=True, text=True).stdout
+n = json.loads(out)['sandbox']['network']
+assert n['allowLocalBinding'] is True, n
+assert n['strictAllowlist'] is True, n
+assert n['allowedDomains'] == ['api.nuget.org','pypi.org'], n['allowedDomains']
+"
+
+t "the implementer is handed the derived registries, not just the declared ones"
+mkrepo; mktask x
+printf '<Project/>\n' > App.csproj
+git add -A; git commit -qm dn
+touch .tasks/x/report/g0.pass .tasks/x/report/g1.pass
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "$CCAP"
+cat <<'J'
+{"type":"system","subtype":"init","model":"claude-stub"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":7,"total_cost_usd":0.01,"usage":{},"result":"ok"}
+J
+EOF
+chmod +x "$TESTTMP/bin/claude"
+PATH="$TESTTMP/bin:$PATH" CCAP="$TESTTMP/argv.txt" run plumb implement x
+settings=$(grep -A1 -- "--settings" "$TESTTMP/argv.txt" | tail -1)
+ok python3 -c "
+import json,sys
+d = json.loads(sys.argv[1])['sandbox']['network']
+assert 'api.nuget.org' in d['allowedDomains'], d
+assert d['allowLocalBinding'] is True, d
+" "$settings"
+
 t "stream_result.py fails loud on an error result"
 mkrepo
 cat > ts.jsonl <<'EOF'
@@ -311,5 +394,11 @@ ok is_test_file "tests/foo.sh"
 ok is_test_file "src/thing.test.ts"
 ok is_test_file "pkg/util_test.go"
 ok is_test_file "test_main.py"
+ok is_test_file "HappyFrog.Tests/ThemeTests.cs"     # .NET: the 117 lines G2 miscounted
+ok is_test_file "src/FooTest.java"
+ok is_test_file "MyProj.Tests/Helpers.cs"
+no is_test_file "src/Latest.cs"                     # capital T is what keeps these out
+no is_test_file "src/contest.go"
+no is_test_file "docs/ReleaseNotes.md"
 no is_test_file "src/app.sh"
 no is_test_file "contest.py"

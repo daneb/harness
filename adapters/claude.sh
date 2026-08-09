@@ -29,16 +29,27 @@ crosstask=""
 sub="${PLUMB_SUBTASK:-}"   # fan-out: which task of a multi-task plan
 
 run_role() {
-  local tsf="$td/report/$role${sub:+-$sub}-transcript.jsonl" rc=0
+  local tsf="$td/report/$role${sub:+-$sub}-transcript.jsonl" rc=0 pid
   # claude reports its own failures (billing, auth, API errors) as JSON on
   # STDOUT — which is $tsf. Letting set -e abort on its exit status here would
   # strand the reason in a transcript nobody reads and leave the caller's
   # redirect holding a zero-byte artifact with no explanation. Swallow the
   # status; stream_result.py is the single interpreter of the transcript and
   # the single place that turns a failed run into a human message.
+  # Backgrounded so the run can be watched and bounded — everything the agent
+  # emits lands in $tsf, so silence here is otherwise indistinguishable from
+  # a wedge (and a wedged implementer has cost a full hour before now).
+  set -m   # own process group, so the watchdog can signal the CLI, not just us
   (cd "$wd" && claude -p "$prompt" \
       --append-system-prompt "$(cat "$sys")" \
-      --output-format stream-json --verbose "$@") > "$tsf" || rc=$?
+      --output-format stream-json --verbose "$@") > "$tsf" &
+  pid=$!
+  set +m
+  agent_trap_interrupt "$pid"
+  agent_watch "$pid" "$tsf" "$role${sub:+ [$sub]}"
+  agent_deadline "$pid" "$(cfg "$(repo_root "$wd")" agent_timeout_secs 3600)"
+  wait "$pid" || rc=$?
+  agent_unwatch; agent_untrap
   PLUMB_AGENT_RC="$rc" python3 "$PLUMB_HOME/lib/stream_result.py" \
     "$tsf" "$td/report/events.jsonl" "$role"
 }
@@ -89,6 +100,10 @@ there, relative to it. NEVER write to an absolute path or a sibling directory; \
 that corrupts the isolated worktree. \
 Touch only files within your task's declared Scope. Run this repo's own \
 lint/tests before finishing. Leave all changes uncommitted."
+    [ -n "${PLUMB_G2_RETRY:-}" ] && prompt="$prompt A previous attempt FAILED \
+gate G2. Its full output — including this repo's own lint/typecheck/test \
+results — is $td/report/g2.log. Read it FIRST and fix exactly what failed; \
+those failures are the definition of what is wrong right now."
     [ -f "$td/report/g3-feedback.md" ] && prompt="$prompt A previous attempt was \
 rejected by the human reviewer; read $td/report/g3-feedback.md and address it."
     [ -f "$td/report/review.md" ] && prompt="$prompt Prior reviewer findings are \

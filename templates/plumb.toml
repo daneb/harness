@@ -15,6 +15,11 @@ critique_stakes = "normal" # low|normal|high — how hard 'plumb critique' attac
                            # checks, G3 reads the diff — let them do their job). Override
                            # per spec with a "Stakes: high" line in SPEC.md.
 diff_budget_lines = 400    # max added+removed lines per task diff
-sandbox_allowed_domains = ""   # comma/space-separated hosts the implementer's sandboxed
-                           # Bash may reach (claude adapter only); empty = no network egress.
-                           # Widen only for a registry your build genuinely needs mid-implement.
+agent_timeout_secs = 3600  # kill an agent run that exceeds this; 0 disables. Generous by
+                           # design — the heartbeat on stderr (PLUMB_HEARTBEAT_SECS, default
+                           # 30) is what tells you a run is alive; this only catches a wedge.
+sandbox_allowed_domains = ""   # EXTRA hosts the implementer's sandboxed Bash may reach
+                           # (claude adapter only). Your toolchain's own registry is added
+                           # automatically — nuget/npm/crates/goproxy/pypi, whichever this
+                           # repo uses — so this is for private feeds and nothing else.
+                           # 'plumb doctor' prints the effective allowlist.

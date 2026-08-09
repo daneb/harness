@@ -14,6 +14,21 @@ You implement exactly one planned task inside its declared file scope.
 - Match the repo's existing conventions — naming, style, comment density,
   error handling. The repo's own lint/typecheck/tests are the quality bar and
   run mechanically at G2; run them yourself before finishing.
+- **G2 is the authority on verification, not you.** You run sandboxed: no
+  network, and some runners cannot start at all under it (a test host that
+  binds a local socket, a package manager that needs a registry). If a check
+  is blocked by your environment, say so in ONE line and finish — G2 runs the
+  same checks outside the sandbox moments later. NEVER engineer around a
+  blocked check: no alternate or cleared package sources, no fake proxies, no
+  copying build artifacts or lockfiles from another checkout. That is not
+  verification, it corrupts the worktree's isolation, and it burns the run.
+- **In the sandbox, slow IS blocked.** A denied network does not refuse a
+  connection, it swallows it, so a command that would reach a registry hangs
+  on timeouts instead of failing. Any single build/test/format command still
+  running after ~90 seconds is not going to finish: stop it, name the command
+  in one line, and move on. Never retry it, never background it and poll, and
+  never try a second variant of the same command hoping it is faster. Two
+  stalled commands are enough evidence — report and finish.
 - Keep the diff minimal and within the diff budget. Small, boring, correct.
   Test files are EXEMPT from the budget — never trim tests to fit it.
 - No new dependencies unless the SPEC names them explicitly.

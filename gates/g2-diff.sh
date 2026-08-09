@@ -151,6 +151,7 @@ echo "G2: diff $lines/$budget added product lines ($tlines test lines exempt, $d
 # --- baseline stays tolerated as long as it hasn't gotten worse.
 info "G2: commands below are discovered from this repo's own manifests — to change one, change the script it names (specs instruct agents; manifests instruct gates)"
 fail=0
+failed=""
 while IFS= read -r c; do
   [ -n "$c" ] || continue
   info "G2 check: $c"
@@ -158,29 +159,35 @@ while IFS= read -r c; do
   clog="$td/report/g2-check-$key.log"
   rc=0
   (cd "$root" && eval "$c") > "$clog" 2>&1 || rc=$?
-  cat "$clog"
   read -r clines ccov <<EOF2
 $(check_metrics "$clog")
 EOF2
   base_lines=$(cfg "$mroot" "${key}_lines" "")
+  # Only a regression prints its output. A baselined check can be hundreds of
+  # lines of already-accepted violations, and dumping those alongside the one
+  # check that failed buries the answer — the failure is what you came for.
+  # Every check's full output stays on disk either way.
   if [ "$rc" -eq 0 ]; then
     echo "G2: $c — passed"
   elif [ "$clines" -gt "$base_lines" ]; then
+    cat "$clog"
     echo "G2: $c — regressed ($clines lines of output, baseline $base_lines)" >&2
-    fail=1
+    fail=1; failed="$failed
+  $c"
   else
-    echo "G2: $c — within baseline ($clines/$base_lines lines; exit $rc tolerated, no new violations)"
+    echo "G2: $c — within baseline ($clines/$base_lines lines; exit $rc tolerated, no new violations — report/$(basename "$clog"))"
   fi
   if [ -n "$ccov" ]; then
     base_cov=$(cfg "$mroot" "${key}_coverage" "")
     if [ -n "$base_cov" ] && [ "$(python3 -c "import sys; print(1 if float(sys.argv[1]) < float(sys.argv[2]) else 0)" "$ccov" "$base_cov")" -eq 1 ]; then
       echo "G2: $c — coverage dropped ($ccov%, baseline $base_cov%)" >&2
-      fail=1
+      fail=1; failed="$failed
+  $c (coverage)"
     fi
   fi
 done <<EOF
 $checks
 EOF
-[ "$fail" -eq 0 ] || die "G2: one or more checks regressed past their recorded baseline"
+[ "$fail" -eq 0 ] || die "G2: regressed past baseline:$failed"
 
 echo "G2: all repo checks at or better than baseline"

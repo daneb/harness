@@ -32,6 +32,91 @@ cfg() {
   echo "${v:-$3}"
 }
 
+# agent_watch <agent-pid> <transcript> <label> — background progress reporter.
+# An agent's stdout IS the transcript file, so without this the human sees
+# nothing for the length of the run and cannot tell work from a wedge. Prints
+# elapsed time and the most recent tool to stderr every PLUMB_HEARTBEAT_SECS.
+# Polls in 1s steps and exits on its own the moment the agent does: a watcher
+# sleeping on a long interval outlives its run and holds stderr open, which
+# hangs anything reading that pipe.
+agent_watch() {
+  local pid="$1" tsf="$2" label="$3" every="${PLUMB_HEARTBEAT_SECS:-30}" parent=$$
+  case "$every" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$every" -gt 0 ] || return 0
+  (
+    i=0
+    # Also stops when the adapter itself is gone. A disowned background job
+    # ignores SIGINT and never gets SIGHUP, so without this an orphaned watcher
+    # outlives the run and keeps printing into the user's shell forever.
+    while kill -0 "$pid" 2>/dev/null && kill -0 "$parent" 2>/dev/null; do
+      sleep 1; i=$((i + 1))
+      [ $((i % every)) -eq 0 ] || continue
+      last=$(tail -c 200000 "$tsf" 2>/dev/null \
+             | grep -oE '"name":"[A-Za-z_]+"' | tail -1 | cut -d'"' -f4 || true)
+      printf '    … %s %dm%02ds%s\n' "$label" $((i / 60)) $((i % 60)) \
+        "${last:+ — last tool: $last}" >&2
+    done
+  ) &
+  # Published as a global, never echoed: capturing it with $(...) would block
+  # the caller until the watcher exits, and `wait` would then run against an
+  # already-reaped PID and return 127.
+  AGENT_WATCH_PID=$!
+  # Disowned so stopping it stays silent — bash announces a killed job by
+  # dumping the whole subshell body, which would bury the agent's own result.
+  disown "$AGENT_WATCH_PID" 2>/dev/null || true
+}
+
+# agent_unwatch — stop the current watcher immediately. It self-exits within a
+# second anyway, but that second is long enough to print a progress tick
+# underneath the finished run's result.
+agent_unwatch() {
+  [ -n "${AGENT_WATCH_PID:-}" ] && kill "$AGENT_WATCH_PID" 2>/dev/null
+  AGENT_WATCH_PID=""
+  return 0
+}
+
+# agent_deadline <agent-pid> <secs> — terminate a run that has clearly wedged.
+# 0 disables. Same 1s-poll shape, and for the same reason.
+agent_deadline() {
+  local pid="$1" secs="$2" parent=$$
+  case "$secs" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$secs" -gt 0 ] || return 0
+  (
+    i=0
+    while kill -0 "$pid" 2>/dev/null && kill -0 "$parent" 2>/dev/null \
+          && [ "$i" -lt "$secs" ]; do
+      sleep 1; i=$((i + 1))
+    done
+    if [ "$i" -ge "$secs" ]; then
+      echo "plumb: agent exceeded agent_timeout_secs=$secs — terminating" >&2
+      # The PID is the wrapper subshell, not the CLI it forked. Signal the
+      # whole process group (callers launch under `set -m`, making the job a
+      # group leader) — killing only the wrapper leaves the agent running and
+      # holding the caller's stderr, which is worse than not killing at all.
+      kill -TERM "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+    fi
+  ) &
+}
+
+# agent_stop <agent-pid> — stop the watcher and the whole agent process group.
+agent_stop() {
+  agent_unwatch
+  kill -TERM "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null
+  return 0
+}
+
+# agent_trap_interrupt <agent-pid> — make ^C mean what it says. The agent runs
+# in its own process group (set -m), so the terminal's SIGINT reaches only the
+# foreground group and never the agent; a background job in a non-interactive
+# shell has SIGINT ignored besides. Without this, ^C returns the prompt while
+# the agent keeps burning tokens and the watcher keeps printing over it.
+# Clear it with agent_untrap once the run has been waited on.
+agent_trap_interrupt() {
+  # shellcheck disable=SC2064  # expand the pid NOW, not when the trap fires
+  trap "agent_stop $1; echo 'plumb: interrupted — agent stopped' >&2; exit 130" INT TERM
+}
+agent_untrap() { trap - INT TERM; }
+
 # verdict_of <file> <keyword> — value of the last "<keyword>: <value>" line,
 # lowercased, tolerating markdown decoration (**VERDICT: pass**, ## Verdict:).
 # One parser for every structured agent conclusion: G2.5's VERDICT and the spec
@@ -194,6 +279,9 @@ is_test_file() {
     */__tests__/*|__tests__/*|*/tests/*|tests/*|*/test/*|test/*|*/spec/*|spec/*) return 0 ;;
     *.test.*|*.spec.*|*_test.*|*_spec.*) return 0 ;;
     test_*|*/test_*|conftest.py|*/conftest.py) return 0 ;;
+    # PascalCase, as .NET/Java/C# name them: Foo.Tests/BarTests.cs. The capital
+    # T is load-bearing — it is what keeps "contest.py" and "latest.go" out.
+    *Tests/*|*Test/*|*Tests.*|*Test.*) return 0 ;;
   esac
   return 1
 }
@@ -249,17 +337,50 @@ sandbox_status() {
 # cwd (the task worktree) and its temp dir, network denied outside <domains>
 # (space/comma separated). No escape hatch and no silent fallback — a soft
 # boundary is not a boundary (PLUMBLINE-PLAN.md P7, §7.4).
+# Passed with --settings on the command line, deliberately: strictAllowlist is
+# ignored when it comes from a repo's .claude/settings.json, so moving this into
+# a settings file would silently drop strict enforcement.
 sandbox_settings_json() {
   python3 -c "
 import json, sys
-domains = [d for d in sys.argv[1].replace(',', ' ').split() if d]
+domains = sorted(set(d for d in sys.argv[1].replace(',', ' ').split() if d))
 print(json.dumps({'sandbox': {
     'enabled': True,
     'failIfUnavailable': True,
     'allowUnsandboxedCommands': False,
-    'network': {'strictAllowlist': True, 'allowedDomains': domains},
+    'network': {
+        'strictAllowlist': True,
+        'allowedDomains': domains,
+        # Binding a localhost port grants no egress and no filesystem reach,
+        # but without it a test runner that talks to its own child over a
+        # socket cannot start at all (.NET's VSTest, many dev servers).
+        # Denying it does not harden the sandbox; it makes people switch it off.
+        'allowLocalBinding': True,
+    },
 }}))
 " "$1"
+}
+
+# toolchain_domains <dir> — registry hosts this repo's own build reaches, one
+# per line. Derived from the same file signals discover_checks and bootstrap_wt
+# already key off, and unioned with the human's sandbox_allowed_domains: the
+# sandbox should permit exactly what the build demonstrably needs. An empty
+# allowlist is not stricter in practice — it is what makes people disable the
+# sandbox entirely.
+toolchain_domains() {
+  local d="$1"
+  if ls "$d"/*.sln >/dev/null 2>&1 || ls "$d"/*.csproj >/dev/null 2>&1; then
+    echo "api.nuget.org globalcdn.nuget.org"
+  fi
+  if [ -f "$d/package-lock.json" ] || [ -f "$d/pnpm-lock.yaml" ] || [ -f "$d/yarn.lock" ]; then
+    echo "registry.npmjs.org"
+  fi
+  if [ -f "$d/Cargo.toml" ]; then echo "index.crates.io static.crates.io"; fi
+  if [ -f "$d/go.mod" ]; then echo "proxy.golang.org sum.golang.org"; fi
+  if [ -f "$d/uv.lock" ] || [ -f "$d/poetry.lock" ] || [ -f "$d/pyproject.toml" ]; then
+    echo "pypi.org files.pythonhosted.org"
+  fi
+  return 0
 }
 
 # plan_tasks <plan_file> — list task slugs, one per line

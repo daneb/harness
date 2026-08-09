@@ -581,6 +581,115 @@ if grep -q "re-critique" "$TESTTMP/prompt.txt"; then fail "critic told a prior c
 
 # Evidence: a critique's conclusion must outlive the next round. spec-review.prev.md
 # holds one round only, so without archiving, round three erases round one.
+# The incident: bootstrap installed npm in a .NET repo, handed the agent an
+# unrestored worktree, and the sandbox then denied it the network for an hour.
+t "worktree bootstrap restores every ecosystem present, not just the first"
+mkrepo; mktask y; mkstub_claude
+for tool in npm dotnet cargo go; do
+  # shellcheck disable=SC2016  # writing a script body; $* and $BOOTCAP stay literal
+  printf '#!/bin/bash\necho "%s $*" >> "$BOOTCAP"\n' "$tool" > "$TESTTMP/bin/$tool"
+  chmod +x "$TESTTMP/bin/$tool"
+done
+printf '{}\n' > package-lock.json; printf '{}\n' > package.json
+printf '<Project/>\n' > App.csproj
+printf '[package]\nname="x"\n' > Cargo.toml
+printf 'module x\n' > go.mod
+git add -A; git commit -qm polyglot
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
+PATH="$TESTTMP/bin:$PATH" BOOTCAP="$TESTTMP/boot.txt" run plumb implement y
+filehas "$TESTTMP/boot.txt" "npm ci"
+filehas "$TESTTMP/boot.txt" "dotnet restore"   # the one the incident was missing
+filehas "$TESTTMP/boot.txt" "cargo fetch"
+filehas "$TESTTMP/boot.txt" "go mod download"
+
+t "bootstrap does not skip other ecosystems when node_modules already exists"
+mkrepo; mktask y; mkstub_claude
+# node_modules present in the worktree is the re-run case: the old early return
+# skipped the whole function, so a .NET repo with a package.json never restored.
+mkdir -p node_modules; touch node_modules/.keep
+# shellcheck disable=SC2016  # writing a script body; $* and $BOOTCAP are literal
+printf '#!/bin/bash\necho "dotnet $*" >> "$BOOTCAP"\n' > "$TESTTMP/bin/dotnet"
+chmod +x "$TESTTMP/bin/dotnet"
+printf '{}\n' > package-lock.json; printf '<Project/>\n' > App.csproj
+git add -Af; git commit -qm both
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
+PATH="$TESTTMP/bin:$PATH" BOOTCAP="$TESTTMP/boot.txt" run plumb implement y
+if grep -q "npm ci" "$TESTTMP/boot.txt" 2>/dev/null; then fail "npm ran despite node_modules"; else pass; fi
+filehas "$TESTTMP/boot.txt" "dotnet restore"
+
+# G2 failures were invisible to the next implementer: the prompt carried
+# g3-feedback and review.md but never the gate output that actually failed.
+t "a failed G2 is handed to the implementer on the next attempt"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '%s' "$5" > "$KCAP"
+printf 'done\n'
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
+printf 'G2: dotnet test — regressed (42 lines, baseline 11)\n' > .tasks/y/report/g2.log
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KCAP="$TESTTMP/prompt.txt" \
+  KIRO_AGENT_DIR="$TESTTMP/kagents" run plumb implement y
+has "retry: last G2 failed"
+filehas "$TESTTMP/prompt.txt" "FAILED"
+filehas "$TESTTMP/prompt.txt" "g2.log"
+
+t "a first attempt is not told it failed a gate it never ran"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '%s' "$5" > "$KCAP"
+printf 'done\n'
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KCAP="$TESTTMP/prompt.txt" \
+  KIRO_AGENT_DIR="$TESTTMP/kagents" run plumb implement y
+if grep -q "FAILED" "$TESTTMP/prompt.txt"; then fail "claimed a G2 failure on a first attempt"; else pass; fi
+
+# invalidate_from g2 clears the pass marker at the start of every implement, so
+# the retry flag must be read BEFORE that or a pass looks like a failure.
+t "a passing G2 is not replayed as a failure on the next implement"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '%s' "$5" > "$KCAP"
+printf 'done\n'
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass
+printf 'G2: all checks passed\n' > .tasks/y/report/g2.log
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KCAP="$TESTTMP/prompt.txt" \
+  KIRO_AGENT_DIR="$TESTTMP/kagents" run plumb implement y
+if grep -q "FAILED" "$TESTTMP/prompt.txt"; then fail "invalidate_from made a pass look like a failure"; else pass; fi
+
+t "a bootstrap failure names which step failed"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+printf '#!/bin/bash\nexit 1\n' > "$TESTTMP/bin/dotnet"; chmod +x "$TESTTMP/bin/dotnet"
+printf '<Project/>\n' > App.csproj; git add -A; git commit -qm dn
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
+PATH="$TESTTMP/bin:$PATH" no plumb implement y
+has "bootstrap failed (dotnet restore)"
+
+t "a wedged agent is terminated at agent_timeout_secs"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+printf '#!/bin/bash\nsleep 300\n' > "$TESTTMP/bin/claude"; chmod +x "$TESTTMP/bin/claude"
+printf 'agent_timeout_secs = 2\n' >> .plumb.toml
+start=$(date +%s)
+PATH="$TESTTMP/bin:$PATH" no env "$A/claude.sh" planner "$PWD/.tasks/y" "$PWD"
+elapsed=$(( $(date +%s) - start ))
+if [ "$elapsed" -lt 30 ]; then pass; else fail "watchdog did not fire (${elapsed}s)"; fi
+has "exceeded agent_timeout_secs=2"
+# the whole process group must die — killing only the wrapper leaves the agent
+# running and holding stderr, which is worse than no watchdog at all
+if pgrep -f "sleep 300" >/dev/null 2>&1; then fail "agent survived the watchdog"; else pass; fi
+
 t "critique archives every round and logs its assessment as an event"
 mkrepo; mktask y
 mkdir -p "$TESTTMP/bin"
