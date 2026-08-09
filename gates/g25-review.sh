@@ -11,11 +11,9 @@ rv="$td/report/review.md"
 
 [ -f "$rv" ] || die "G2.5: $rv not found — run 'plumb review <task>'"
 
-# Tolerate markdown decoration (**VERDICT: pass**, ## Verdict: pass) but
-# still require the keyword — a review without a verdict is not a review.
-verdict=$(tr '[:upper:]' '[:lower:]' < "$rv" \
-          | sed -nE 's/^[^a-z]*verdict[[:space:]]*:[[:space:]]*([a-z]+).*/\1/p' \
-          | tail -1 || true)
+# Shared parser (lib/common.sh): tolerates markdown decoration but still
+# requires the keyword — a review without a verdict is not a review.
+verdict=$(verdict_of "$rv" verdict)
 [ -n "$verdict" ] || {
   echo "G2.5: review.md has no 'VERDICT:' line — the reviewer ignored the output contract." >&2
   echo "G2.5: inspect $rv (and report/reviewer-transcript.*), then re-run 'plumb review'." >&2

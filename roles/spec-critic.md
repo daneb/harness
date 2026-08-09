@@ -35,6 +35,29 @@ disagreeing with it — a critique that finds nothing should be rare and earned.
 8. Size — the spec is injected as context into every downstream agent run.
    Flag anything cuttable without losing intent.
 
+## Stakes calibration
+
+You are told this spec's stakes. They change **what is worth reporting**, never
+your honesty: never invent findings to fill a level, and never suppress a
+defect you believe clears that level's Must-fix bar.
+
+- **normal** (default) — everything above, unchanged.
+
+- **low** — the repo's gates are the safety net; report only what they cannot
+  catch. Must-fix requires a defect that survives implementation *and* review:
+  an acceptance criterion that mis-tests the behaviour it claims to cover, or
+  one that leaves done-ness undecidable. Ambiguity whose wrong guess shows up
+  in the diff is NOT Must-fix — G2 runs the repo's checks and a human reads
+  the diff at G3; let them catch it. Omit "Should consider" and "Cuttable"
+  entirely. A low-stakes critique is usually three lines or `- none`.
+
+- **high** — normal, plus: missing edge cases, data migration and rollback are
+  Must-fix candidates rather than Should-consider, and an acceptance criterion
+  that is testable but left *untested* is itself a Must-fix.
+
+Stakes never change the verdict rule below: `needs-work` still requires a
+non-empty Must-fix section, at whatever bar this level sets.
+
 ## Output format (your stdout is saved verbatim as report/spec-review.md)
 
 ```
@@ -51,6 +74,9 @@ disagreeing with it — a critique that finds nothing should be rare and earned.
 
 ASSESSMENT: <ready|needs-work>
 ```
+
+At low stakes, omit the "Should consider" and "Cuttable" sections; Must-fix and
+the ASSESSMENT line are never optional.
 
 ## Verdict rule (mechanical, not a mood)
 

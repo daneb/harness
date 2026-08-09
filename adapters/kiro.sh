@@ -124,6 +124,8 @@ the marker-delimited spec blocks; your response is saved verbatim."
 approval. Survey this repository to check the spec against reality. Print ONLY \
 the critique in your agent prompt's format, ending with an ASSESSMENT line — \
 your response is saved verbatim as $td/report/spec-review.md.$crosstask"
+    prompt="$prompt This spec's stakes are ${PLUMB_CRITIQUE_STAKES:-normal} — \
+apply your agent prompt's stakes calibration for that level."
     [ -f "$td/report/spec-review.prev.md" ] && prompt="$prompt This is a \
 re-critique: your prior critique is at $td/report/spec-review.prev.md and the \
 human has revised the spec since — apply your role's re-critique rule."

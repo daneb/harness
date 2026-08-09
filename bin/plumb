@@ -380,13 +380,58 @@ EOF3
     need_task "${1:-}"
     require_adapter
     [ -f "$td/SPEC.md" ] || die "no spec to critique — run 'plumb spec $name' and write it first"
+    # Stakes live with the repo (a personal site is low-stakes throughout), with
+    # a per-spec "Stakes:" line as the escape hatch for the risky change in an
+    # otherwise low-stakes repo. One vocabulary, both places: low|normal|high.
+    stakes=$(sed -nE 's/^[[:space:]]*[Ss]takes:[[:space:]]*([A-Za-z]+).*/\1/p' "$td/SPEC.md" \
+             | head -1 | tr '[:upper:]' '[:lower:]')
+    [ -n "$stakes" ] || stakes=$(cfg "$root" critique_stakes normal)
+    case "$stakes" in
+      low|normal|high) ;;
+      *) die "unknown stakes '$stakes' (expected low|normal|high) — set critique_stakes in .plumb.toml or a 'Stakes:' line in SPEC.md" ;;
+    esac
+    export PLUMB_CRITIQUE_STAKES="$stakes"
     # Preserve the prior critique so a re-critique can respect the human's edits
     # (the output redirect would otherwise truncate it before the agent reads it).
-    [ -f "$td/report/spec-review.md" ] && mv "$td/report/spec-review.md" "$td/report/spec-review.prev.md"
-    "$adapter" spec-critic "$td" "$root"
+    # -s, not -f: a zero-byte file left by a failed run is not a prior critique.
+    # Promoting one would point the re-critique rule at an empty file and have
+    # the critic "carry forward" findings that do not exist.
+    if [ -s "$td/report/spec-review.md" ]; then
+      mv "$td/report/spec-review.md" "$td/report/spec-review.prev.md"
+    else
+      rm -f "$td/report/spec-review.md"
+    fi
+    # The adapter's output redirect creates spec-review.md before the agent
+    # runs, so a failed run leaves a zero-byte file behind. Delete it: an empty
+    # report invites the human to read it and learn nothing, and the adapter
+    # has already said on stderr why the run failed.
+    if ! "$adapter" spec-critic "$td" "$root"; then
+      [ -s "$td/report/spec-review.md" ] || rm -f "$td/report/spec-review.md"
+      die "critique failed — no critique written"
+    fi
+    [ -s "$td/report/spec-review.md" ] || die "critic produced no critique — see $td/report/"
+    # Evidence, not just output. spec-review.prev.md holds one round only, so by
+    # round three round one is gone — archive every round, and record its
+    # conclusion in events.jsonl the way G2.5 records a reviewer verdict. A
+    # spec's critique history is the argument for approving it at G0.
+    mkdir -p "$td/report/critiques"
+    round=$(( $(find "$td/report/critiques" -name '*-spec-review.md' | wc -l) + 1 ))
+    cp "$td/report/spec-review.md" \
+       "$(printf '%s/report/critiques/%02d-spec-review.md' "$td" "$round")"
+    assessment=$(verdict_of "$td/report/spec-review.md" assessment)
+    # Stakes ride with the assessment: "ready" at low stakes is a weaker claim
+    # than "ready" at high, and the evidence trail must not conflate them.
+    printf '{"ts":"%s","phase":"spec-assessment","round":%d,"stakes":"%s","assessment":"%s"}\n' \
+      "$(date +%Y-%m-%dT%H:%M:%S)" "$round" "$stakes" "${assessment:-none}" \
+      >> "$td/report/events.jsonl"
     echo
     render "$td/report/spec-review.md"
     echo
+    # Advisory, so a missing ASSESSMENT is reported and recorded, never fatal —
+    # unlike G2.5, nothing downstream gates on it.
+    [ -n "$assessment" ] \
+      || info "critique has no 'ASSESSMENT:' line — recorded as 'none'"
+    info "round $round, $stakes stakes — ${assessment:-none} (archived: .tasks/$name/report/critiques/)"
     info "advisory only — G0 still requires your own 'Status: approved' in SPEC.md"
     ;;
   split)
@@ -642,6 +687,18 @@ EOF2
     need_task "${1:-}"
     echo "task: $name"
     echo "  pipeline: $( [ -f "$td/report/pipeline" ] && cat "$td/report/pipeline" || echo full)"
+    # Pre-G0 evidence: how many times the spec was attacked, and how it ended.
+    # Guarded, not 2>/dev/null'd: under pipefail a find on a missing directory
+    # fails the whole pipeline and would take `status` down with it.
+    nc=0
+    if [ -d "$td/report/critiques" ]; then
+      nc=$(find "$td/report/critiques" -name '*-spec-review.md' | wc -l | tr -d ' ')
+    fi
+    if [ "$nc" -gt 0 ]; then
+      last=$(sed -nE 's/.*"phase":"spec-assessment".*"assessment":"([a-z-]+)".*/\1/p' \
+             "$td/report/events.jsonl" 2>/dev/null | tail -1)
+      echo "  critique: $nc round(s), latest — ${last:-unknown}"
+    fi
     for g in $GATES; do
       f="$td/report/$g.pass"
       if [ ! -f "$f" ]; then

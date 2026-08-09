@@ -562,6 +562,109 @@ filehas .tasks/y/report/spec-review.prev.md "old critique"
 filehas "$TESTTMP/prompt.txt" "spec-review.prev.md"
 filehas .tasks/y/report/spec-review.md "ASSESSMENT: ready"
 
+# Regression: a failed critique leaves a zero-byte spec-review.md. Promoting it
+# to spec-review.prev.md would point the re-critique rule at an empty file.
+t "critique refuses a blank report and never promotes it to the prior critique"
+mkrepo; mktask y
+: > .tasks/y/report/spec-review.md
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '%s' "$5" > "$KCAP"
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KCAP="$TESTTMP/prompt.txt" KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  no plumb critique y
+has "no critique"
+if [ -e .tasks/y/report/spec-review.prev.md ]; then fail "blank report promoted to prev"; else pass; fi
+if grep -q "re-critique" "$TESTTMP/prompt.txt"; then fail "critic told a prior critique exists"; else pass; fi
+
+# Evidence: a critique's conclusion must outlive the next round. spec-review.prev.md
+# holds one round only, so without archiving, round three erases round one.
+t "critique archives every round and logs its assessment as an event"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '# Spec critique\n\n- %s\n\nASSESSMENT: %s\n' "$DS_ROUND" "$DS_VERDICT"
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+for r in one two three; do
+  case "$r" in three) v=ready ;; *) v=needs-work ;; esac
+  PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
+    DS_ROUND="finding-$r" DS_VERDICT="$v" run plumb critique y
+done
+filehas .tasks/y/report/critiques/01-spec-review.md "finding-one"   # round 1 survives
+filehas .tasks/y/report/critiques/02-spec-review.md "finding-two"
+filehas .tasks/y/report/critiques/03-spec-review.md "finding-three"
+filehas .tasks/y/report/events.jsonl '"round":1,"stakes":"normal","assessment":"needs-work"'
+filehas .tasks/y/report/events.jsonl '"round":3,"stakes":"normal","assessment":"ready"'
+has "round 3, normal stakes — ready"
+run plumb status y; has "critique: 3 round(s), latest — ready"
+
+t "critique records a missing ASSESSMENT without failing (advisory, not a gate)"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+printf '#!/bin/bash\nprintf "# Spec critique\\n\\nno verdict line\\n"\n' > "$TESTTMP/bin/kiro-cli"
+chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  run plumb critique y
+if [ "$RC" -eq 0 ]; then pass; else fail "advisory critique must not fail on a missing ASSESSMENT: $OUT"; fi
+has "no 'ASSESSMENT:' line"
+filehas .tasks/y/report/events.jsonl '"assessment":"none"'
+
+t "assessment parsing tolerates markdown decoration and hyphens"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+printf '#!/bin/bash\nprintf "# Spec critique\\n\\n**ASSESSMENT: needs-work**\\n"\n' > "$TESTTMP/bin/kiro-cli"
+chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  run plumb critique y
+filehas .tasks/y/report/events.jsonl '"assessment":"needs-work"'
+
+# Proportionality: stakes belong to the repo, with a per-spec escape hatch.
+t "critique stakes default to normal, come from .plumb.toml, and are overridable per spec"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '%s' "$5" > "$KCAP"
+printf '# Spec critique\n\nASSESSMENT: ready\n'
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+crit() { PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KCAP="$TESTTMP/prompt.txt" \
+         KIRO_AGENT_DIR="$TESTTMP/kagents" run plumb critique y; }
+crit; filehas "$TESTTMP/prompt.txt" "stakes are normal"      # default
+printf 'critique_stakes = "low"\n' >> .plumb.toml
+crit; filehas "$TESTTMP/prompt.txt" "stakes are low"         # repo-level
+filehas .tasks/y/report/events.jsonl '"stakes":"low"'
+edit .tasks/y/SPEC.md "Status: approved" "Status: approved
+Stakes: high"
+crit; filehas "$TESTTMP/prompt.txt" "stakes are high"        # spec overrides repo
+has "high stakes"
+run plumb gate g0 y                                          # Stakes: must not confuse G0
+if [ "$RC" -eq 0 ]; then pass; else fail "a Stakes: line broke G0: $OUT"; fi
+
+t "a scaffolded spec's Stakes: documentation comment is not read as a setting"
+mkrepo
+ok plumb spec fresh
+filehas .tasks/fresh/SPEC.md "Stakes: low|normal|high"      # the comment is present...
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+printf '%s' "$5" > "$KCAP"
+printf '# Spec critique\n\nASSESSMENT: ready\n'
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KCAP="$TESTTMP/prompt.txt" \
+  KIRO_AGENT_DIR="$TESTTMP/kagents" run plumb critique fresh
+filehas "$TESTTMP/prompt.txt" "stakes are normal"            # ...and is not mistaken for one
+
+t "an unknown stakes value fails loud instead of silently meaning normal"
+mkrepo; mktask y
+printf 'critique_stakes = "paranoid"\n' >> .plumb.toml
+no plumb critique y; has "unknown stakes 'paranoid'"
+
 t "first critique does not claim a prior exists"
 mkrepo; mktask y
 mkdir -p "$TESTTMP/bin"

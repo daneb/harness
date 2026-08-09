@@ -29,11 +29,18 @@ crosstask=""
 sub="${PLUMB_SUBTASK:-}"   # fan-out: which task of a multi-task plan
 
 run_role() {
-  local tsf="$td/report/$role${sub:+-$sub}-transcript.jsonl"
+  local tsf="$td/report/$role${sub:+-$sub}-transcript.jsonl" rc=0
+  # claude reports its own failures (billing, auth, API errors) as JSON on
+  # STDOUT — which is $tsf. Letting set -e abort on its exit status here would
+  # strand the reason in a transcript nobody reads and leave the caller's
+  # redirect holding a zero-byte artifact with no explanation. Swallow the
+  # status; stream_result.py is the single interpreter of the transcript and
+  # the single place that turns a failed run into a human message.
   (cd "$wd" && claude -p "$prompt" \
       --append-system-prompt "$(cat "$sys")" \
-      --output-format stream-json --verbose "$@") > "$tsf"
-  python3 "$PLUMB_HOME/lib/stream_result.py" "$tsf" "$td/report/events.jsonl" "$role"
+      --output-format stream-json --verbose "$@") > "$tsf" || rc=$?
+  PLUMB_AGENT_RC="$rc" python3 "$PLUMB_HOME/lib/stream_result.py" \
+    "$tsf" "$td/report/events.jsonl" "$role"
 }
 
 case "$role" in
@@ -50,6 +57,8 @@ the marker-delimited spec blocks; your stdout is saved verbatim."
 approval. Survey this repository to check the spec against reality. Print ONLY \
 the critique in your role's format, ending with an ASSESSMENT line — your \
 stdout is saved verbatim as $td/report/spec-review.md.$crosstask"
+    prompt="$prompt This spec's stakes are ${PLUMB_CRITIQUE_STAKES:-normal} — \
+apply your role's stakes calibration for that level."
     [ -f "$td/report/spec-review.prev.md" ] && prompt="$prompt This is a \
 re-critique: your prior critique is at $td/report/spec-review.prev.md and the \
 human has revised the spec since — apply your role's re-critique rule."

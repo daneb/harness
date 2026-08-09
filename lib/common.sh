@@ -32,9 +32,23 @@ cfg() {
   echo "${v:-$3}"
 }
 
+# verdict_of <file> <keyword> — value of the last "<keyword>: <value>" line,
+# lowercased, tolerating markdown decoration (**VERDICT: pass**, ## Verdict:).
+# One parser for every structured agent conclusion: G2.5's VERDICT and the spec
+# critic's ASSESSMENT must never drift apart in what they accept.
+verdict_of() {
+  tr '[:upper:]' '[:lower:]' < "$1" \
+    | sed -nE "s/^[^a-z]*$2[[:space:]]*:[[:space:]]*([a-z-]+).*/\1/p" \
+    | tail -1 || true
+}
+
 # render <file.md> — show markdown readably: glow → bat → plain cat.
+# Only when stdout is a terminal. Redirected or piped output must be plain
+# markdown, not ANSI — and a pretty renderer with nowhere to draw can block
+# waiting on a terminal that isn't there, hanging the whole command.
 render() {
-  if command -v glow >/dev/null 2>&1; then glow -w "${COLUMNS:-100}" "$1"
+  if [ ! -t 1 ]; then cat "$1"
+  elif command -v glow >/dev/null 2>&1; then glow -w "${COLUMNS:-100}" "$1"
   elif command -v bat >/dev/null 2>&1; then bat --style=plain --language=md --paging=never "$1"
   else cat "$1"; fi
 }

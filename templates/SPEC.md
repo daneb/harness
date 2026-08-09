@@ -2,6 +2,8 @@
 
 Status: draft
 <!-- A human sets "Status: approved" after reviewing this spec. G0 refuses drafts. -->
+<!-- Optional: "Stakes: low|normal|high" overrides critique_stakes from .plumb.toml
+     for this spec alone — the risky change in an otherwise low-stakes repo. -->
 
 ## Problem
 

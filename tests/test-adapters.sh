@@ -191,6 +191,42 @@ mkrepo
 printf '{"type":"system","subtype":"init","model":"m"}\n' > ts.jsonl
 no python3 "$PROOT/lib/stream_result.py" ts.jsonl ev.jsonl smoke; has "no result event"
 
+t "stream_result.py refuses an empty result rather than writing a blank artifact"
+mkrepo
+cat > ts.jsonl <<'EOF'
+{"type":"system","subtype":"init","model":"m"}
+{"type":"result","subtype":"success","is_error":false,"result":"   ","usage":{}}
+EOF
+no python3 "$PROOT/lib/stream_result.py" ts.jsonl ev.jsonl smoke; has "no output"
+
+t "stream_result.py reports the agent's own words on a failed run"
+mkrepo
+cat > ts.jsonl <<'EOF'
+{"type":"system","subtype":"init","model":"m"}
+{"type":"result","subtype":"success","is_error":true,"api_error_status":400,"result":"Credit balance is too low","usage":{}}
+EOF
+no python3 "$PROOT/lib/stream_result.py" ts.jsonl ev.jsonl smoke
+has "Credit balance is too low"; has "API 400"; has "transcript:"
+
+# Regression: claude streams billing/auth/API failures as JSON on stdout, which
+# the adapter redirects into the transcript. Aborting on its exit status left
+# the human with a zero-byte report and no message at all.
+t "claude adapter surfaces an agent failure instead of failing silently"
+mkrepo; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+cat <<'J'
+{"type":"system","subtype":"init","model":"claude-stub"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Credit balance is too low"}]},"error":"billing_error"}
+{"type":"result","subtype":"success","is_error":true,"api_error_status":400,"duration_ms":689,"total_cost_usd":0,"result":"Credit balance is too low","usage":{}}
+J
+exit 1
+EOF
+chmod +x "$TESTTMP/bin/claude"
+no env PATH="$TESTTMP/bin:$PATH" "$A/claude.sh" spec-critic "$PWD/.tasks/x" "$PWD"
+has "Credit balance is too low"
+
 t "spec-critic runs read-only and saves the critique"
 mkrepo; mktask x; mkstub_kiro
 ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \

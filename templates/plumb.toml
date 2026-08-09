@@ -9,6 +9,11 @@ reviewer_model = ""        # cross-model reviewer: "model", or "adapter/model" t
                            # different CLI (e.g. "claude/claude-opus-4-8" while PLUMB_ADAPTER=kiro)
 fanout_cap = 2             # max parallel implementer tasks (enforced from build step 4)
 review_blocking = true     # if true, a "concerns" verdict also fails G2.5
+critique_stakes = "normal" # low|normal|high — how hard 'plumb critique' attacks a spec.
+                           # Stakes belong to the repo: a personal site is low throughout.
+                           # "low" reports only what the gates can't catch (G2 runs the
+                           # checks, G3 reads the diff — let them do their job). Override
+                           # per spec with a "Stakes: high" line in SPEC.md.
 diff_budget_lines = 400    # max added+removed lines per task diff
 sandbox_allowed_domains = ""   # comma/space-separated hosts the implementer's sandboxed
                            # Bash may reach (claude adapter only); empty = no network egress.

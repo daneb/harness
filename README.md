@@ -195,6 +195,21 @@ the partition as **draft** specs (your words reorganized, never authored;
 `Status: draft` forced mechanically) — you edit and approve each before
 anything proceeds.
 
+Every critique round is archived to `report/critiques/NN-spec-review.md` and
+its `ASSESSMENT:` recorded in `events.jsonl`, so a spec's approval argument
+survives the next round; `plumb status` shows the count and the latest verdict.
+
+### Critique proportionality
+
+A spec is attacked as hard as the repo asks for. `critique_stakes` in
+`.plumb.toml` (`low|normal|high`, default `normal`) sets it, because stakes
+belong to the repo — a personal site is low throughout, a payments service
+isn't. At `low`, the critic reports only what the gates cannot catch: G2 runs
+the repo's checks and you read the diff at G3, so ambiguity whose wrong guess
+is *visible* isn't worth a round-trip, and the advisory sections are dropped
+entirely. A `Stakes: high` line in a SPEC.md overrides the repo default for
+that one spec.
+
 ## Layout
 
 ```
