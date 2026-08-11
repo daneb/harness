@@ -984,3 +984,15 @@ ok plumb doctor --fix
 ok plumb doctor --fix
 has "nothing to fix"
 if [ -f .plumb.toml ]; then pass; else fail ".plumb.toml missing after second --fix"; fi
+
+t "doctor names config keys plumb does not read"
+mkrepo
+printf 'model = "auto"\ntypo_key = 1\n' >> .plumb.toml
+run plumb doctor
+has "config keys"; has "model"; has "typo_key"
+
+t "doctor stays quiet when every key is known, and ignores the [baseline] table"
+mkrepo
+printf 'agent_model = "auto"\ndiff_budget_lines = 400\n' >> .plumb.toml
+run plumb doctor
+if printf '%s' "$OUT" | grep -q "does not read"; then fail "known keys reported as unknown: $OUT"; else pass; fi

@@ -465,3 +465,55 @@ no is_test_file "src/contest.go"
 no is_test_file "docs/ReleaseNotes.md"
 no is_test_file "src/app.sh"
 no is_test_file "contest.py"
+
+t "an agent run never inherits the caller's stdin (SIGTTIN wedge, 2026-08-11)"
+# `set -m` puts the agent in its own process group; a background process group
+# that touches the controlling terminal is STOPPED by the kernel. Both adapters
+# redirect stdin from /dev/null so the agent can never reach the tty. This test
+# hands the run a live stdin and asserts the agent saw EOF, not the data.
+mkrepo; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
+#!/bin/bash
+if IFS= read -r line; then echo "STDIN:$line" > "$SCAP"; else echo "STDIN:closed" > "$SCAP"; fi
+printf '# PLAN — x\n\n## Task: x\nScope:\n- src/app.sh\n'
+EOF
+chmod +x "$TESTTMP/bin/kiro-cli"
+# Not `run`: each element of a pipeline is a subshell, so a piped `run` sets
+# OUT/RC in a child and the caller reads the PREVIOUS test's values.
+if printf 'LEAKED\n' | env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
+     SCAP="$TESTTMP/stdin.txt" "$A/kiro.sh" planner "$PWD/.tasks/x" "$PWD" >/dev/null 2>&1
+then pass; else fail "kiro planner failed with stdin attached"; fi
+filehas "$TESTTMP/stdin.txt" "STDIN:closed"
+
+t "the claude adapter closes stdin for the same reason"
+mkrepo; mktask x
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+if IFS= read -r line; then echo "STDIN:$line" > "$SCAP"; else echo "STDIN:closed" > "$SCAP"; fi
+cat <<'J'
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":7,"total_cost_usd":0.01,"result":"# PLAN — x\n\n## Task: x\nScope:\n- src/app.sh\n"}
+J
+EOF
+chmod +x "$TESTTMP/bin/claude"
+if printf 'LEAKED\n' | env PATH="$TESTTMP/bin:$PATH" SCAP="$TESTTMP/stdin2.txt" \
+     "$A/claude.sh" planner "$PWD/.tasks/x" "$PWD" >/dev/null 2>&1
+then pass; else fail "claude planner failed with stdin attached"; fi
+filehas "$TESTTMP/stdin2.txt" "STDIN:closed"
+
+t "agent_model applies to every kiro role; reviewer_model still wins for the reviewer"
+mkrepo; mktask x; mkstub_kiro
+ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  PLUMB_AGENT_MODEL="auto" PLUMB_REVIEWER_MODEL="big-model" \
+  "$A/kiro.sh" planner "$PWD/.tasks/x" "$PWD"
+filehas "$TESTTMP/kagents/plumb-planner.json" '"model": "auto"'
+filehas "$TESTTMP/kagents/plumb-spec-critic.json" '"model": "auto"'
+filehas "$TESTTMP/kagents/plumb-reviewer.json" '"model": "big-model"'
+
+t "no agent_model leaves the model unset, as before"
+mkrepo; mktask x; mkstub_kiro
+ok env PATH="$TESTTMP/bin:$PATH" KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  "$A/kiro.sh" planner "$PWD/.tasks/x" "$PWD"
+run cat "$TESTTMP/kagents/plumb-planner.json"
+if printf '%s' "$OUT" | grep -q '"model"'; then fail "model key written with no agent_model: $OUT"; else pass; fi

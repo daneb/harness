@@ -28,14 +28,17 @@ agent="plumb-$role"
 agent_dir="${KIRO_AGENT_DIR:-$HOME/.kiro/agents}"   # global: keeps work repos clean for G2
 mkdir -p "$agent_dir"
 model="${PLUMB_REVIEWER_MODEL:-}"                  # set by bin/plumb for cross-model review
+agent_model="${PLUMB_AGENT_MODEL:-}"               # set by bin/plumb from agent_model config
 
 # (Re)generate ALL role configs each run — kiro validates every file in the
 # agents directory at startup, so one stale/invalid config pollutes every run.
 # If your Kiro version rejects the tool names, swap read/write/shell for
 # fs_read/fs_write/execute_bash — both appear in Kiro's docs.
 for r in planner implementer reviewer spec-critic spec-splitter; do
-  m=""
-  [ "$r" = "reviewer" ] && m="$model"
+  # Every role gets agent_model; the reviewer's own setting wins where set, so
+  # cross-model review still works with a pinned default underneath it.
+  m="$agent_model"
+  [ "$r" = "reviewer" ] && [ -n "$model" ] && m="$model"
   python3 - "$agent_dir/plumb-$r.json" "$PLUMB_HOME/roles/$r.md" "$r" "$m" <<'PY'
 import json, sys
 out, prompt_file, role, model = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -72,8 +75,8 @@ else:  # planner, reviewer, spec roles: read-only inspection commands only
         "allowedCommands": ro_shell,
         "autoAllowReadonly": True,
     }}
-if role == "reviewer" and model:
-    cfg["model"] = model
+if model:
+    cfg["model"] = model   # agent_model for every role; reviewer_model already won above
 json.dump(cfg, open(out, "w"), indent=2)
 PY
 done
@@ -91,8 +94,17 @@ run_kiro() {
   t0=$(date +%s)
   local kpid krc=0
   set -m   # own process group, so the watchdog can signal the CLI, not just us
+  # stdin is /dev/null, and that is load-bearing, not tidiness. `set -m` above
+  # puts this child in its own process group; a background process group that
+  # reads from — or in some cases writes to — the controlling terminal is sent
+  # SIGTTIN/SIGTTOU by the kernel and STOPS. kiro-cli touches the terminal at
+  # startup ("Checkpoints are enabled!"), so inheriting a tty here wedges it
+  # after ~0.2s of CPU with an empty transcript, an empty .err, and no exit —
+  # indistinguishable from a slow agent until agent_deadline fires an hour
+  # later. Observed on a real repo 2026-08-11. With /dev/null it either runs or
+  # fails immediately with something readable.
   (cd "$wd" && "$KIRO_BIN" chat --no-interactive --agent "$agent" "$full_prompt") \
-    > "$tsf" 2> "$td/report/$role${sub:+-$sub}-kiro.err" &
+    < /dev/null > "$tsf" 2> "$td/report/$role${sub:+-$sub}-kiro.err" &
   kpid=$!
   set +m
   agent_trap_interrupt "$kpid"

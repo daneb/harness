@@ -28,6 +28,11 @@ crosstask=""
 # event, prints the agent's final result text on stdout.
 sub="${PLUMB_SUBTASK:-}"   # fan-out: which task of a multi-task plan
 
+# agent_model, if set, applies to every role. The reviewer case below overrides
+# it with reviewer_model where that is set — same precedence as the kiro adapter.
+amargs=()
+[ -n "${PLUMB_AGENT_MODEL:-}" ] && amargs=(--model "$PLUMB_AGENT_MODEL")
+
 run_role() {
   local tsf="$td/report/$role${sub:+-$sub}-transcript.jsonl" rc=0 pid
   # claude reports its own failures (billing, auth, API errors) as JSON on
@@ -40,9 +45,15 @@ run_role() {
   # emits lands in $tsf, so silence here is otherwise indistinguishable from
   # a wedge (and a wedged implementer has cost a full hour before now).
   set -m   # own process group, so the watchdog can signal the CLI, not just us
+  # stdin is /dev/null for the same reason as adapters/kiro.sh: `set -m` puts
+  # this child in its own process group, and a background process group that
+  # touches the controlling terminal is stopped by SIGTTIN/SIGTTOU. An agent
+  # run is never interactive, so there is nothing to inherit and everything to
+  # lose by inheriting it.
   (cd "$wd" && claude -p "$prompt" \
       --append-system-prompt "$(cat "$sys")" \
-      --output-format stream-json --verbose "$@") > "$tsf" &
+      --output-format stream-json --verbose \
+      ${amargs[@]+"${amargs[@]}"} "$@") < /dev/null > "$tsf" &
   pid=$!
   set +m
   agent_trap_interrupt "$pid"

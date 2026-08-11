@@ -194,6 +194,14 @@ fan_out() {
 
 require_adapter() {
   [ -x "$adapter" ] || die "no such adapter: ${PLUMB_ADAPTER:-claude} — available: $(cd "$PLUMB_HOME/adapters" && for f in *.sh; do printf '%s ' "${f%.sh}"; done)"
+  # agent_model applies to every role. Without it an adapter sends no model at
+  # all and the CLI's account default decides — which on a metered work account
+  # means the largest model available, for a spec critique. reviewer_model
+  # still overrides for the reviewer alone, because cross-model review is the
+  # one place a *different* model is the point (P2).
+  am=$(cfg "${root:-$(repo_root .)}" agent_model "")
+  [ -n "$am" ] && export PLUMB_AGENT_MODEL="$am"
+  return 0
 }
 
 require_pass() {
@@ -869,6 +877,22 @@ Pull that work into the worktree with 'plumb adopt $name', then re-gate. (TROUBL
       if [ -f "$r/.plumb.toml" ]; then ck ok ".plumb.toml"
       elif [ -f "$r/.harness.toml" ]; then ck warn ".plumb.toml" "found legacy .harness.toml — run 'plumb doctor --fix' to migrate it"
       else ck warn ".plumb.toml" "using defaults (plumb init writes one)"; fi
+      # cfg() reads only the keys the code asks for, so a typo'd or invented key
+      # is silently inert — you set it, nothing happens, nothing says so. The
+      # scan is section-blind on purpose, because cfg() is too: it greps the
+      # whole file, so a key works (or doesn't) wherever you put it. Generated
+      # [baseline] entries are all <check>_lines and are skipped by that shape.
+      kf="$r/.plumb.toml"; [ -f "$kf" ] || kf="$r/.harness.toml"
+      if [ -f "$kf" ]; then
+        known=" reviewer_model agent_model fanout_cap review_blocking critique_stakes diff_budget_lines agent_timeout_secs sandbox_allowed_domains sandbox_excluded_commands "
+        bad=""
+        while IFS= read -r k; do
+          [ -n "$k" ] || continue
+          case "$k" in *_lines) continue ;; esac
+          case "$known" in *" $k "*) ;; *) bad="$bad $k" ;; esac
+        done < <(awk '/^[[:space:]]*[a-z_]+[[:space:]]*=/{sub(/[[:space:]]*=.*/,""); gsub(/[[:space:]]/,""); print}' "$kf")
+        [ -z "$bad" ] || ck warn "config keys" "plumb does not read:$bad — set, but inert (check the spelling against README)"
+      fi
     else
       ck fail "git repo" "not inside one — plumb requires git"
     fi
