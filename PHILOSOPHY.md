@@ -49,8 +49,9 @@ any of them is not a feature request; it is a different tool.
 3. **Only gates advance the pipeline.** No skip flags, no force flags, no
    admin override. If a gate is wrong, fix the gate — in the open, in a
    commit. `plumb fix` is not an exception: it is a second, smaller *named*
-   pipeline for a hand-made, single-file, ≤40-line change (`G2 → G3 → merge`
-   only), declared and committed in advance, never chosen per-task by a flag.
+   pipeline for a change written by hand (`G2 → G3 → merge` only, bounded by
+   `diff_budget_lines` like every other task), declared and committed in
+   advance, never chosen per-task by a flag.
    G2 and G3 hold in it exactly as they do in the full pipeline — what stays
    forbidden is skipping a gate the chosen pipeline includes
    ([PLUMBLINE-PLAN.md](PLUMBLINE-PLAN.md) P13).

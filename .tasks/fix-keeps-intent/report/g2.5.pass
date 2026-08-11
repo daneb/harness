@@ -1,0 +1,1 @@
+exempt: pipeline=fix (P13, PLUMBLINE-PLAN.md) — this pipeline does not include gate g2.5

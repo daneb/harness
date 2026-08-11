@@ -357,8 +357,54 @@ failure mode that ends this experiment. Note what her critique targets:
 survive it intact.
 
 The pre-Plumbline plan already licensed the answer — "a second named pipeline
-behind a flag, never a DSL." `plumb fix` is that pipeline: single-file, small,
+behind a flag, never a DSL." `plumb fix` is that pipeline: hand-authored,
 G2 + G3 + merge, no spec/plan/critique/review — ✅ shipped, §4 Phase 1.2.
+
+*Amended 2026-08-11 — the proportion is a bound G2 already owns.* `fix`
+originally capped itself at one product file and forty added lines, on the
+reasoning that anything larger belongs in the full pipeline. Six weeks of use
+says that is not what happens. Over the weekend of 2026-08-08 this repo took
+~900 product lines across five commits — the dotnet gate, the init bug, a
+252-line bug batch, stakes-proportional critique, sandbox fixes — and not one
+of them went through plumb. They were multi-file and over forty lines, so `fix`
+refused them; the full pipeline was disproportionate for hand-written work with
+no agent in it; so they went straight to master. Zero decision records, no G2
+run, and a 562-line commit against a 400-line `diff_budget_lines` nobody
+checked. The cap did not route work to the heavier pipeline. It routed work out
+of the tool.
+
+So the caps are struck. `fix` is now bounded by `diff_budget_lines`, the same
+bound every task carries, and it is the intended path for changes written by
+hand — bug fixes, small features, updates. What it still is not: a pipeline
+with an agent in it. The moment a change wants a plan or a fresh-context
+reviewer, that is the full pipeline, and the choice remains declared in advance
+rather than flagged per task.
+
+*The ceremony that came back, and why it is not the ceremony P13 cut.* Widening
+`fix` exposed a second hole in it: the decision record quotes `SPEC.md`, and
+`fix` generated that spec itself — so every `fix` record said "Hand-authored
+fix, gated by G2 and G3 only" under `## Problem` and nothing else. A record of
+what changed with no record of why. Tolerable at forty lines, where the diff is
+the explanation; not tolerable at `diff_budget_lines`, and the widening pointed
+the large changes straight at it. So `fix` now scaffolds `SPEC.md` and refuses
+until a human has written `## Problem` and `## Proposal` — placeholder text is
+rejected, same shape as G0 rejecting a draft spec.
+
+This is not a walk-back of P13. Böckeler's critique, quoted above, targets
+*generated* spec bloat — four stories and sixteen criteria the tool wrote. What
+`fix` now requires is three sentences a human writes, and this plan already
+records that "human-authored specs survive it intact." The ceremony P13 cuts is
+the planner, the spec critic, and the reviewer. Intent was never the ceremony;
+it is the output (P4, P6).
+
+*What this costs, stated plainly:* a change can now reach merge at up to
+`diff_budget_lines` without a fresh-context reviewer ever seeing it. That is a
+real widening of what G3 alone carries, and it is exactly the load P11 says
+decays with exposure. It is accepted here because the alternative measured in
+this repo is not "reviewed more carefully" but "not gated at all," and because
+Phase 2's drills are what will tell us which of the two was worse — see the
+amendment to §4 Phase 2.3 AC4, which now fires drills on `fix` runs above the
+old bound rather than exempting the pipeline wholesale.
 
 This does not weaken "no skip flags" (PHILOSOPHY non-negotiable #3). A named
 pipeline is a declared, committed gate set chosen in advance, and G2 and G3 hold
@@ -413,6 +459,38 @@ building more instruments before anyone has used the ones that exist would
 repeat exactly the plan-outpacing-code pattern §4.0 exists to catch.
 
 Headroom against the ~2,300 ceiling: **395 lines** (2,300 − 1,905).
+
+### 4.0c — The ceiling moves to ~2,600, and why (2026-08-11)
+
+`plumb loc` now reports **2,279 of ~2,300**. The 395 lines of headroom recorded
+above were spent in one weekend, without the decision this section exists to
+force: 427 added product lines across five commits (2026-08-08 to 2026-08-11 —
+dotnet gate discovery, the `init` bug, a 252-line bug batch, stakes-proportional
+critique, sandbox fixes), taking the figure to 2,292 before the `fix` widening
+handed 13 back. The ceiling was breached before anyone looked at it. That is the
+same failure §4.0 records twice — arithmetic carried forward instead of
+verified — and it is now recorded a third time, which is the argument for
+checking `plumb loc` at the *start* of a change rather than the end.
+
+**Decision: the ceiling moves to ~2,600.** This is the fourth committed raise.
+The reason is not the `fix` widening itself (that is net **−13**; it pays for
+itself) but the two phases the raise is meant to cover: Phase 2 at 120 lines and
+Phase 3 at 70, which do not fit in 21 lines of headroom and which every later
+phase is validated against. 2,600 leaves ~130 spare after both — enough for one
+phase's worth of estimate error at the rate §4.0's table has been running, and
+not enough to stop being a constraint.
+
+**Measured after the change, not estimated before it:** `plumb loc` reports
+**2,333 of ~2,600**. The +54 over the pre-change 2,279 is the intent
+requirement `fix` now enforces (P13) plus the G3 approval reason (§4 Phase 2.2,
+partially delivered — see the note there). Of the ~267 remaining, ~106 is
+Phase 2's unbuilt half and 70 is Phase 3, leaving ~91 genuinely spare.
+
+**Phases 4–6 remain unauthorized and are now visibly unaffordable**: 405
+budgeted against ~130 spare. That gap is deliberate and is not resolved here.
+It is resolved by Phase 3's exit gate, which re-scopes 4–6 in the light of a
+real escape series — at which point the honest answer may be that most of them
+are cut rather than funded.
 
 | Phase | Item | Lines |
 |---|---|---:|
@@ -652,6 +730,23 @@ below this line gets built.
   the decision, and the reason length to `events.jsonl`.
 - AC2: `plumb stats` prints median G3 seconds per 100 product lines.
 
+> **Partially delivered ahead of authorization (2026-08-11), ~14 lines.** AC1's
+> *reason* half now ships: G3 requires a one-line reason on approval (it
+> previously required one only on rejection, so the one decision that merges
+> code was the one decision with no explanation), records it as `reason` and
+> `reason_len` in `events.jsonl`, and `merge` carries it into the decision
+> record as `Approved because:`. Rejection keeps its optional skip — a rejected
+> change is not merged, so nothing is lost from the record.
+>
+> This is Phase 2 work done during Phase 1, which the ordering rule at the top
+> of §4 exists to prevent, so the reason is recorded rather than absorbed: the
+> P13 widening put unexplained hand-written changes on the merge path *now*, and
+> an approval reason is the smallest thing that closes it. It does not reduce
+> human review — the ordering rule's actual target — it adds to the record. The
+> duration/lines/files half of AC1 and all of AC2 remain unbuilt and
+> unauthorized. Phase 2's line estimate (120) should be read as ~106 remaining,
+> and its exit gate is untouched: it still needs ≥ 20 recorded G3 decisions.
+
 **2.3 Seeded-defect drills**
 - AC1: at a recorded rate, `plumb approve` injects exactly one known defect into
   the diff *shown to the human*, never into the worktree.
@@ -659,8 +754,13 @@ below this line gets built.
   and the defect is revealed before merge.
 - AC3: a test asserts the merged tree never contains a seeded line, for any
   drill rate including 1.0.
-- AC4: drills never fire in the `fix` pipeline (too small to hide a defect
-  honestly).
+- AC4: drills fire in the `fix` pipeline only above the bound `fix` used to cap
+  itself at — more than one product file, or more than 40 added product lines.
+  At or below it the change is too small to hide a defect honestly, and the
+  original exemption stands. *(Amended 2026-08-11 with P13: `fix` no longer caps
+  itself, so a blanket exemption would leave the pipeline that now carries
+  hand-written work of any size entirely undrilled — precisely the series Phase
+  2 exists to measure.)*
 
 **2.4 Habituation report**
 - AC1: `plumb stats` prints approval rate, median G3 seconds per 100 product
@@ -1127,8 +1227,9 @@ to "coin flip."
 **Was:** a single pipeline shape for every change, with "no skip flags" read as
 "no second shape."
 
-**Now:** `plumb fix` — single-file, small, G2 + G3 + merge — as a second
-*named* pipeline (P13, ✅ shipped §4 Phase 1.2). The pre-Plumbline plan already
+**Now:** `plumb fix` — hand-authored, G2 + G3 + merge, bounded by
+`diff_budget_lines` (single-file/40-line caps struck 2026-08-11, see P13) — as a
+second *named* pipeline (P13, ✅ shipped §4 Phase 1.2). The pre-Plumbline plan already
 licensed exactly this ("a second named pipeline behind a flag — never a
 DSL"), so this is a reading corrected, not a non-negotiable broken: a named
 pipeline is a declared gate set chosen in advance, and bypassing a gate the

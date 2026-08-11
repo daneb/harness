@@ -63,6 +63,30 @@ Steps:
 EOF
 }
 
+# <name> — a fix task whose SPEC has real intent in it. `plumb fix` scaffolds
+# the SPEC and refuses until Problem and Proposal are written, so every test
+# that expects fix to run needs this first; the pipeline marker is what fix
+# itself writes on that first refused run.
+mkfixspec() {
+  mkdir -p ".tasks/$1/report"
+  echo fix > ".tasks/$1/report/pipeline"
+  cat > ".tasks/$1/SPEC.md" <<EOF
+# SPEC — $1 (plumb fix — G2 + G3 only)
+
+Status: n/a (fix pipeline — G0 is not part of its declared gate set)
+
+## Problem
+the greeting drops the trailing newline
+
+## Proposal
+add it back; no other behaviour changes
+
+## Acceptance Criteria
+- [ ] G2 passes
+- [ ] G3 approved
+EOF
+}
+
 # in-place string replace (portable; no sed -i)
 edit() {
   python3 -c "import sys; p,o,n=sys.argv[1:4]; s=open(p).read(); open(p,'w').write(s.replace(o,n))" "$1" "$2" "$3"

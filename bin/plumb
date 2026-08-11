@@ -18,8 +18,8 @@ plumb — gated agent pipeline (gates, not virtue)
   plumb review <task>       fresh-context reviewer writes review.md, then G2.5
   plumb approve <task>      G3 — you read the diff (interactive, never automated)
   plumb merge <task>        commit + decision record (requires G3 approval)
-  plumb fix <task>          proportionate pipeline for a hand-made, single-file, ≤40-line
-                            change: G2 → G3 → merge only, no spec/plan/critique/review (P13)
+  plumb fix <task>          proportionate pipeline for a hand-made change, bounded by
+                            diff_budget_lines: G2 → G3 → merge only, no spec/plan/critique/review (P13)
   plumb run <task>          plan → implement → review → approve → merge, one command
                             (stops at any gate failure or a G3 rejection; sequencing only)
   plumb gate <g> <task>     run one gate manually (g0|g1|g2|g2.5|g3)
@@ -270,8 +270,20 @@ EOF2
     echo "- Pipeline: $pipeline"
     echo "- Review: $verdict"
     echo "- Approved: $(cat "$td/report/g3-approved")"
+    # The approver's own words. Absent only for records merged before G3 began
+    # requiring one — never blank for a new approval (gates/g3-human.sh).
+    if [ -s "$td/report/g3-reason" ]; then
+      echo "- Approved because: $(head -1 "$td/report/g3-reason")"
+    fi
     echo "- Gates: $(cd "$td/report" && for f in *.pass; do [ -e "$f" ] && printf '%s ' "${f%.pass}"; done)"
     echo "- Diff: ${dstat:-n/a}"
+    # Self-hosting is legitimate but it is not an independent check: plumb
+    # resolves PLUMB_HOME from its own path, so gating this repo runs the
+    # checked-out plumb against a change to itself. A later reader must not
+    # have to infer that from the repo name.
+    if [ "$root" = "$PLUMB_HOME" ]; then
+      echo "- Self-hosted: yes — gates ran from this repo's own plumb, not an independent copy"
+    fi
     echo "- Agent cost: \$$cost"
     echo "- Agent time: ${agent_s}s"
     echo
@@ -625,47 +637,59 @@ Pull that work into the worktree with 'plumb adopt $name', then re-gate. (TROUBL
     mkdir -p "$td/report"
     echo fix > "$td/report/pipeline"
 
-    # AC2 (P13) — proportionate: one product file, forty lines. Bigger belongs
-    # in the full pipeline, where a plan and a fresh-context reviewer see it.
+    # AC2 (P13) — still proportionate, but the proportion is the size bound G2
+    # already owns (diff_budget_lines), not a second one here. `fix` used to cap
+    # itself at one product file and forty added lines; a hand-authored change
+    # over that bound did not fall back to the full pipeline in practice, it
+    # fell out of plumb entirely and produced no decision record at all. An
+    # ungated commit is the worse outcome, so the caps are gone and what remains
+    # is what `fix` always was: G2 + G3, no agents. Anything G2 rejects — scope,
+    # baselines, budget — is still rejected here, in the same words.
     changed=$(git -C "$root" status --porcelain -uall \
               | sed -e 's/^..[[:space:]]*//' -e 's/.* -> //' -e 's/^"//' -e 's/"$//' \
               | grep -vE '^(\.tasks/|decisions/|\.plumb\.toml$|\.harness\.toml$)' || true)
     [ -n "$changed" ] || die "fix: nothing uncommitted in $root to gate"
-    pfiles=""
-    while IFS= read -r f; do
-      [ -n "$f" ] || continue
-      [ -n "$(lockfile_manifest "$f")" ] && continue
-      case "$f" in *.md) continue ;; esac
-      is_test_file "$f" && continue
-      pfiles="$pfiles$f
-"
-    done <<EOF
-$changed
-EOF
-    nfiles=$(printf '%s' "$pfiles" | grep -c . || true)
-    [ "$nfiles" -le 1 ] \
-      || die "fix: touches $nfiles product files ($(printf '%s' "$pfiles" | tr '\n' ' ')) — fix is for a single file; use the full pipeline for more"
-    read -r padds _ _ _ <<EOF2
-$(diff_adds "$root")
-EOF2
-    [ "$padds" -le 40 ] \
-      || die "fix: $padds product lines changed — fix caps at 40; use the full pipeline for anything bigger"
+
+    # (P4, P6 — amended 2026-08-11.) This pipeline runs no spec critic and no
+    # fresh-context reviewer, so SPEC.md is the only place this change's intent
+    # is ever written down, and the decision record quotes it verbatim. The
+    # generated stub this used to write made every fix record say "hand-authored
+    # fix" and nothing else — a record of what changed with no record of why,
+    # which is comprehension debt booked at exactly the size where it starts to
+    # cost. So: scaffold once, then refuse until a human has written it. Three
+    # sentences discharge this. Four user stories are what P13 exists to prevent.
+    if [ ! -f "$td/SPEC.md" ]; then
+      {
+        echo "# SPEC — $name (plumb fix — G2 + G3 only, PLUMBLINE-PLAN.md P13)"
+        echo
+        echo "Status: n/a (fix pipeline — G0 is not part of its declared gate set)"
+        echo
+        echo "## Problem"
+        echo "<what is wrong, or missing — why this change exists at all>"
+        echo
+        echo "## Proposal"
+        echo "<what you did about it, and what you deliberately left alone>"
+        echo
+        echo "## Acceptance Criteria"
+        echo "- [ ] G2 passes (repo's own lint/typecheck/tests; scope; diff_budget_lines)"
+        echo "- [ ] G3 approved"
+      } > "$td/SPEC.md"
+      die "fix: wrote $td/SPEC.md — fill in Problem and Proposal, then re-run 'plumb fix $name'. The decision record quotes them; a change nobody can explain later is comprehension debt (P6)."
+    fi
+    for sec in Problem Proposal; do
+      awk -v s="$sec" '
+        BEGIN { s = tolower(s) }
+        tolower($0) ~ "^##[ \t]+" s "[ \t]*$" { f = 1; next }
+        /^## / { f = 0 }
+        f && NF && $0 !~ /^</ { ok = 1 }
+        END { exit !ok }
+      ' "$td/SPEC.md" \
+        || die "fix: SPEC.md's '## $sec' is empty or still the placeholder — write it. This pipeline has no reviewer, so the record quotes you or it quotes nothing (P6)."
+    done
 
     # G2 reads Scope from PLAN.md unmodified (AC5) — a minimal plan lists
     # every changed file so the scope check has something real to check
     # against, without ever running the planner or G1.
-    [ -f "$td/SPEC.md" ] || {
-      echo "# SPEC — $name (plumb fix — no spec/plan/review phase, PLUMBLINE-PLAN.md P13)"
-      echo
-      echo "Status: n/a (fix pipeline — G0 is not part of its declared gate set)"
-      echo
-      echo "## Problem"
-      echo "Hand-authored fix, gated by G2 (repo checks, budget, scope) and G3 (human read) only."
-      echo
-      echo "## Acceptance Criteria"
-      echo "- [ ] G2 passes (repo's own lint/typecheck/tests; ≤ 40 product lines; single file)"
-      echo "- [ ] G3 approved"
-    } > "$td/SPEC.md"
     {
       echo "# PLAN — $name (plumb fix — no plan phase)"
       echo
@@ -910,7 +934,7 @@ EOF2
     if [ "$root" = "$PLUMB_HOME" ]; then
       b=$(cat "$PLUMB_HOME"/bin/plumb "$PLUMB_HOME"/lib/*.sh "$PLUMB_HOME"/lib/*.py \
               "$PLUMB_HOME"/gates/*.sh "$PLUMB_HOME"/adapters/*.sh | wc -l | tr -d ' ')
-    echo "budget:  $b of ~2300 (bin+lib+gates+adapters — PLUMBLINE-PLAN.md §4.0)"
+    echo "budget:  $b of ~2600 (bin+lib+gates+adapters — PLUMBLINE-PLAN.md §4.0c)"
     fi
     ;;
   help|-h|--help) usage ;;

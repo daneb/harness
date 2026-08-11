@@ -134,9 +134,16 @@ Pipeline, in order:
 | `plumb approve <task>` | G3 — you read the diff (interactive, never automated) |
 | `plumb merge <task>` | commit + decision record + writeback (requires G3 approval) |
 
-`plumb fix <task>` is a second, smaller named pipeline for a hand-made,
-single-file, ≤40-line change: `G2 → G3 → merge` only — no spec, plan,
-critique, or review phase. Not a skip flag: it's a declared gate set chosen
+`plumb fix <task>` is a second, smaller named pipeline for a change you wrote
+by hand: `G2 → G3 → merge` only — no spec, plan, critique, or review phase, and
+no agent cost. Its size bound is `diff_budget_lines`, the same one G2 applies to
+every task; it sets no separate cap of its own. This is the path for the bug
+fixes and small updates you would otherwise commit straight to your branch —
+they still run the repo's checks, still get read, and still leave a decision
+record. The first run scaffolds `SPEC.md` and stops: write the Problem and
+Proposal — three sentences is enough — then re-run. That text is what the
+decision record quotes, and this pipeline has no reviewer, so it is the only
+account of why the change exists. Not a skip flag: it's a declared gate set chosen
 in advance (PLUMBLINE-PLAN.md P13), and G2/G3 hold in it exactly as they do
 in the full pipeline. `plumb status` marks the gates it doesn't include as
 `exempt`, never as a fabricated pass.

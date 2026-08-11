@@ -167,6 +167,37 @@ filehas decisions/*-y.md "VERDICT: pass"
 # shellcheck disable=SC2016  # literal \$ is grep-escaping, not expansion
 filehas decisions/*-y.md 'Agent cost: \$1.25'
 
+t "the record carries the approver's reason, and omits the line when there is none"
+mkrepo; mktask y
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-07-09 by test" > .tasks/y/report/g3-approved
+echo "checked the migration is reversible" > .tasks/y/report/g3-reason
+ok plumb merge y
+filehas decisions/*-y.md "Approved because: checked the migration is reversible"
+mktask z                                   # no g3-reason: a record merged before G3 required one
+touch .tasks/z/report/g0.pass .tasks/z/report/g1.pass .tasks/z/report/g2.pass \
+      .tasks/z/report/g2.5.pass .tasks/z/report/g3.pass
+echo "2026-07-09 by test" > .tasks/z/report/g3-approved
+ok plumb merge z
+run cat decisions/*-z.md
+if printf '%s' "$OUT" | grep -q "Approved because:"; then fail "blank reason line emitted: $OUT"; else pass; fi
+
+t "the record flags a self-hosted merge, and stays silent in any other repo"
+mkrepo; mktask y
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-07-09 by test" > .tasks/y/report/g3-approved
+ok plumb merge y
+run cat decisions/*-y.md
+if printf '%s' "$OUT" | grep -q "Self-hosted:"; then fail "self-hosted flag outside plumb's own repo: $OUT"; else pass; fi
+# The positive case can't be staged in a fixture: bin/plumb derives PLUMB_HOME
+# from its own path, so only a real plumb checkout satisfies it. Assert the
+# condition is the same path compare `loc` uses (PLUMBLINE-PLAN.md §6.4 AC2)
+# rather than a repo-name guess, which is the failure this would hide.
+# shellcheck disable=SC2016  # the literal shell source is the thing being matched
+if grep -q '\[ "\$root" = "\$PLUMB_HOME" \]' "$PROOT/bin/plumb"; then pass; else fail "self-hosted flag is not gated on the \$root = \$PLUMB_HOME path compare"; fi
+
 t "merge writes the record to PLUMB_VAULT when configured"
 mkrepo; mktask y
 touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
@@ -203,24 +234,45 @@ t "fix refuses when nothing is uncommitted"
 mkrepo
 no plumb fix nothing; has "nothing uncommitted"
 
-t "fix refuses more than one product file"
+t "fix scaffolds a SPEC and refuses until a human writes the intent (P6)"
 mkrepo
 printf 'x\n' >> src/app.sh
+no plumb fix newfix; has "fill in Problem and Proposal"
+hasfile .tasks/newfix/SPEC.md
+filehas .tasks/newfix/SPEC.md "## Proposal"
+filehas .tasks/newfix/report/pipeline "fix"          # marker written before the refusal, so the re-run is a fix task
+
+t "fix refuses a SPEC whose Problem is still the placeholder"
+mkrepo
+printf 'x\n' >> src/app.sh
+no plumb fix stub                                     # scaffolds it
+edit .tasks/stub/SPEC.md "<what you did about it, and what you deliberately left alone>" "corrected it"
+no plumb fix stub; has "'## Problem' is empty or still the placeholder"
+
+t "fix accepts more than one product file (the single-file cap is gone)"
+mkrepo; mkfixspec twofiles
+printf 'x\n' >> src/app.sh
 mkdir -p src2; printf 'y\n' > src2/other.sh
-no plumb fix twofiles; has "touches 2 product files"
+no plumb fix twofiles; has "interactive terminal"   # past the guards, refused only for lacking a TTY
 
-t "fix refuses more than forty product lines"
-mkrepo
+t "fix accepts more than forty product lines (G2's budget is the only size bound)"
+mkrepo; mkfixspec toolong
 python3 -c "open('src/app.sh','a').write('x\n'*41)"
-no plumb fix toolong; has "product lines changed"; has "caps at 40"
+no plumb fix toolong; has "interactive terminal"
 
-t "fix allows a docs-only change (zero product files don't trip the file-count guard)"
-mkrepo
+t "fix is still bounded — G2's diff_budget_lines refuses an oversized hand-made change"
+mkrepo; mkfixspec toobig
+printf 'diff_budget_lines = 10\n' >> .plumb.toml
+python3 -c "open('src/app.sh','a').write('x\n'*41)"
+no plumb fix toobig; has "product lines"; has "budget 10"
+
+t "fix allows a docs-only change (*.md is never product)"
+mkrepo; mkfixspec docsonly
 echo "# note" > NOTE.md
 no plumb fix docsonly; has "interactive terminal"   # past the guard, refused only for lacking a TTY
 
 t "fix runs G2 then reaches G3 without a plan or review phase (P13)"
-mkrepo
+mkrepo; mkfixspec quickie
 printf 'x\n' >> src/app.sh
 no plumb fix quickie
 has "interactive terminal"
@@ -233,7 +285,7 @@ filehas .tasks/quickie/report/g2.5.pass "exempt"
 hasfile .tasks/quickie/report/g2.pass   # G2 genuinely ran and passed
 
 t "fix refuses a repo with no toolchain, same as the full pipeline"
-mkrepo notool
+mkrepo notool; mkfixspec quickie
 printf 'x\n' >> src/app.sh
 no plumb fix quickie; has "REFUSED"   # run_gate flattens G2's exit 2 to 1, same as the full pipeline today
 
@@ -846,7 +898,7 @@ has "24.4k (243"   # exact total varies with the fixture repo's base files
 t "loc shows the self-budget inside plumb's own repo"
 cd "$PROOT" || exit 1
 run plumb loc
-has "budget:"; has "2300"
+has "budget:"; has "2600"
 
 t "version prints version and commit"
 run plumb version; has "plumb $(cat "$PROOT/VERSION")"
