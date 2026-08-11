@@ -525,7 +525,27 @@ EOF3
     # allowlist that omits them doesn't confine the agent, it just makes every
     # build command hang on a blackholed connection.
     PLUMB_SANDBOX_DOMAINS="$(cfg "$root" sandbox_allowed_domains "") $(toolchain_domains "$root" | tr '\n' ' ')"
-    export PLUMB_SANDBOX_DOMAINS
+    PLUMB_SANDBOX_EXCLUDED="$(cfg "$root" sandbox_excluded_commands "")"
+    export PLUMB_SANDBOX_DOMAINS PLUMB_SANDBOX_EXCLUDED
+    # Checks the sandbox cannot run that the human has NOT excluded. The agent
+    # is told by NAME — a general rule about slow commands did not hold: it
+    # retried `dotnet test` with a longer timeout and burned the run.
+    blocked=""
+    while IFS= read -r bc; do
+      [ -n "$bc" ] || continue
+      covered=""
+      while IFS= read -r ex; do
+        [ -n "$ex" ] || continue
+        case "$bc" in "$ex"*) covered=1 ;; esac
+      done <<EOX
+$(printf '%s' "$PLUMB_SANDBOX_EXCLUDED" | tr ',' '\n')
+EOX
+      [ -n "$covered" ] || blocked="$blocked$bc; "
+    done <<EOB
+$(sandbox_blocked_checks "$root")
+EOB
+    export PLUMB_SANDBOX_BLOCKED="$blocked"
+    [ -z "$blocked" ] || info "sandbox: cannot run [$blocked] — the implementer is told to skip them; G2 runs them outside"
     # Isolation leak guard: an agent can write outside its worktree (worktrees
     # isolate, they don't confine). Snapshot main before/after; new non-metadata
     # changes in main mean the agent escaped to it — refuse rather than gate a
@@ -836,6 +856,17 @@ EOF2
             ck ok "sandbox allowlist" "empty — this repo's toolchain needs no registry at build time"
           fi
           ck ok "sandbox loopback" "local binding allowed — test hosts and dev servers that bind a port can start"
+          # Binding is not connecting: VSTest's console must dial the testhost
+          # it spawned, and outbound TCP to localhost stays blocked upstream.
+          bl=$(sandbox_blocked_checks "$r" | tr '\n' ';' | sed 's/;$//')
+          exc=$(cfg "$r" sandbox_excluded_commands "")
+          if [ -n "$bl" ]; then
+            if [ -n "$exc" ]; then
+              ck ok "sandbox exclusions" "$exc — runs outside the sandbox, so the implementer can verify"
+            else
+              ck warn "sandbox blocked checks" "$bl cannot run sandboxed (loopback connect is blocked upstream). The implementer is told to skip them and G2 runs them outside — or set sandbox_excluded_commands = \"dotnet test\" to let it verify its own work"
+            fi
+          fi
         fi ;;
       kiro)
         if command -v kiro-cli >/dev/null 2>&1 || command -v kiro >/dev/null 2>&1 || [ -x "${KIRO_BIN:-/nonexistent}" ]; then ck ok "kiro CLI"

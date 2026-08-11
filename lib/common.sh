@@ -340,14 +340,30 @@ sandbox_status() {
 # Passed with --settings on the command line, deliberately: strictAllowlist is
 # ignored when it comes from a repo's .claude/settings.json, so moving this into
 # a settings file would silently drop strict enforcement.
+# sandbox_blocked_checks <repo_root> — discovered checks that provably cannot
+# run under the sandbox, one per line. .NET's runner is the only one so far:
+# vstest.console must CONNECT to the testhost it spawned, and outbound TCP to
+# localhost stays blocked even with allowLocalBinding (upstream claude-code
+# #28018). Evidence only — a wrong entry here silently skips a real check.
+sandbox_blocked_checks() {
+  discover_checks "$1" | grep -E '^dotnet test' || true
+}
+
+# sandbox_settings_json <domains> [excluded-commands] — excluded entries are
+# comma-separated (a command contains spaces) and run OUTSIDE the sandbox.
 sandbox_settings_json() {
   python3 -c "
 import json, sys
 domains = sorted(set(d for d in sys.argv[1].replace(',', ' ').split() if d))
+excluded = sorted(set(c.strip() for c in (sys.argv[2] if len(sys.argv) > 2 else '').split(',') if c.strip()))
 print(json.dumps({'sandbox': {
     'enabled': True,
     'failIfUnavailable': True,
     'allowUnsandboxedCommands': False,
+    # With the escape hatch off, a command either runs sandboxed or is listed
+    # here. Declared by the human, never derived: this removes a command from
+    # confinement, which is not a decision plumb should make for you.
+    'excludedCommands': excluded,
     'network': {
         'strictAllowlist': True,
         'allowedDomains': domains,
@@ -358,7 +374,7 @@ print(json.dumps({'sandbox': {
         'allowLocalBinding': True,
     },
 }}))
-" "$1"
+" "$1" "${2:-}"
 }
 
 # toolchain_domains <dir> — registry hosts this repo's own build reaches, one

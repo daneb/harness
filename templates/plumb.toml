@@ -23,3 +23,9 @@ sandbox_allowed_domains = ""   # EXTRA hosts the implementer's sandboxed Bash ma
                            # automatically — nuget/npm/crates/goproxy/pypi, whichever this
                            # repo uses — so this is for private feeds and nothing else.
                            # 'plumb doctor' prints the effective allowlist.
+sandbox_excluded_commands = ""  # comma-separated commands that run OUTSIDE the sandbox.
+                           # Declared by you, never derived — this removes a command from
+                           # confinement. The case it exists for: .NET's test runner cannot
+                           # run sandboxed at all (its console must dial the testhost it
+                           # spawned), so without "dotnet test" here the implementer cannot
+                           # verify its own tests and G2 is the first thing that runs them.

@@ -223,6 +223,69 @@ printf '[package]\n' > Cargo.toml;         run echo "$(toolchain_domains "$PWD")
 printf 'module x\n' > go.mod;              run echo "$(toolchain_domains "$PWD")"; has "proxy.golang.org"
 printf '{}\n' > package-lock.json;         run echo "$(toolchain_domains "$PWD")"; has "registry.npmjs.org"
 
+# Binding is not connecting: allowLocalBinding lets testhost listen, but
+# vstest.console cannot dial it, so `dotnet test` cannot run sandboxed at all.
+t "doctor names the checks the sandbox cannot run, and how to let them run"
+mkrepo notool
+printf '<Project/>\n' > App.csproj
+printf '[baseline]\ndotnet_build_lines = 1\ndotnet_test_lines = 1\n' > .plumb.toml
+run plumb doctor
+has "sandbox blocked checks"; has "dotnet test"; has "sandbox_excluded_commands"
+
+t "declaring the exclusion silences the warning and reaches the sandbox settings"
+mkrepo notool
+printf '<Project/>\n' > App.csproj
+printf 'sandbox_excluded_commands = "dotnet test"\n' > .plumb.toml
+run plumb doctor
+has "sandbox exclusions"
+if printf '%s' "$OUT" | grep -q "blocked checks"; then fail "warned despite a declared exclusion"; else pass; fi
+
+t "the implementer is told by name which checks it cannot run"
+mkrepo; mktask x
+printf '<Project/>\n' > App.csproj
+git add -A; git commit -qm dn
+touch .tasks/x/report/g0.pass .tasks/x/report/g1.pass
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "$CCAP"
+cat <<'J'
+{"type":"system","subtype":"init","model":"claude-stub"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":7,"total_cost_usd":0.01,"usage":{},"result":"ok"}
+J
+EOF
+chmod +x "$TESTTMP/bin/claude"
+printf '#!/bin/bash\nexit 0\n' > "$TESTTMP/bin/dotnet"; chmod +x "$TESTTMP/bin/dotnet"
+PATH="$TESTTMP/bin:$PATH" CCAP="$TESTTMP/argv.txt" run plumb implement x
+filehas "$TESTTMP/argv.txt" "CANNOT run inside your sandbox"
+filehas "$TESTTMP/argv.txt" "dotnet test"
+has "sandbox: cannot run"
+
+t "an excluded command reaches the sandbox settings and drops the prompt warning"
+mkrepo; mktask x
+printf '<Project/>\n' > App.csproj
+printf 'sandbox_excluded_commands = "dotnet test"\n' >> .plumb.toml
+git add -A; git commit -qm dn
+touch .tasks/x/report/g0.pass .tasks/x/report/g1.pass
+mkdir -p "$TESTTMP/bin"
+cat > "$TESTTMP/bin/claude" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "$CCAP"
+cat <<'J'
+{"type":"system","subtype":"init","model":"claude-stub"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":7,"total_cost_usd":0.01,"usage":{},"result":"ok"}
+J
+EOF
+chmod +x "$TESTTMP/bin/claude"
+printf '#!/bin/bash\nexit 0\n' > "$TESTTMP/bin/dotnet"; chmod +x "$TESTTMP/bin/dotnet"
+PATH="$TESTTMP/bin:$PATH" CCAP="$TESTTMP/argv.txt" run plumb implement x
+settings=$(grep -A1 -- "--settings" "$TESTTMP/argv.txt" | tail -1)
+ok python3 -c "
+import json,sys
+assert 'dotnet test' in json.loads(sys.argv[1])['sandbox']['excludedCommands'], sys.argv[1]
+" "$settings"
+if grep -q "CANNOT run inside your sandbox" "$TESTTMP/argv.txt"; then fail "warned about a command that is excluded"; else pass; fi
+
 t "sandbox settings request local binding and a strict, deduped allowlist"
 mkrepo
 ok python3 -c "

@@ -89,7 +89,7 @@ role defines — your stdout is saved verbatim as $td/PLAN.md.$crosstask"
     sandbox_args=()
     sb="$(sandbox_status)"
     if [ "$sb" = "enabled" ]; then
-      sandbox_args=(--settings "$(sandbox_settings_json "${PLUMB_SANDBOX_DOMAINS:-}")")
+      sandbox_args=(--settings "$(sandbox_settings_json "${PLUMB_SANDBOX_DOMAINS:-}" "${PLUMB_SANDBOX_EXCLUDED:-}")")
       info "sandbox: enabled — writes confined to $wd, network denied outside declared allowlist"
     else
       info "sandbox: $sb — implementer runs unconfined this run (plumb doctor explains why)"
@@ -100,6 +100,11 @@ there, relative to it. NEVER write to an absolute path or a sibling directory; \
 that corrupts the isolated worktree. \
 Touch only files within your task's declared Scope. Run this repo's own \
 lint/tests before finishing. Leave all changes uncommitted."
+    [ -n "${PLUMB_SANDBOX_BLOCKED:-}" ] && prompt="$prompt These of this repo's \
+own checks CANNOT run inside your sandbox: ${PLUMB_SANDBOX_BLOCKED}G2 runs them \
+outside it immediately after you finish. Do NOT attempt them, do NOT retry them \
+with different flags, environment variables or timeouts — every such attempt \
+stalls until it times out and buys nothing."
     [ -n "${PLUMB_G2_RETRY:-}" ] && prompt="$prompt A previous attempt FAILED \
 gate G2. Its full output — including this repo's own lint/typecheck/test \
 results — is $td/report/g2.log. Read it FIRST and fix exactly what failed; \
