@@ -460,76 +460,6 @@ repeat exactly the plan-outpacing-code pattern §4.0 exists to catch.
 
 Headroom against the ~2,300 ceiling: **395 lines** (2,300 − 1,905).
 
-### 4.0c — The ceiling moves to ~2,600, and why (2026-08-11)
-
-`plumb loc` now reports **2,279 of ~2,300**. The 395 lines of headroom recorded
-above were spent in one weekend, without the decision this section exists to
-force: 427 added product lines across five commits (2026-08-08 to 2026-08-11 —
-dotnet gate discovery, the `init` bug, a 252-line bug batch, stakes-proportional
-critique, sandbox fixes), taking the figure to 2,292 before the `fix` widening
-handed 13 back. The ceiling was breached before anyone looked at it. That is the
-same failure §4.0 records twice — arithmetic carried forward instead of
-verified — and it is now recorded a third time, which is the argument for
-checking `plumb loc` at the *start* of a change rather than the end.
-
-**Decision: the ceiling moves to ~2,600.** This is the fourth committed raise.
-The reason is not the `fix` widening itself (that is net **−13**; it pays for
-itself) but the two phases the raise is meant to cover: Phase 2 at 120 lines and
-Phase 3 at 70, which do not fit in 21 lines of headroom and which every later
-phase is validated against. 2,600 leaves ~130 spare after both — enough for one
-phase's worth of estimate error at the rate §4.0's table has been running, and
-not enough to stop being a constraint.
-
-**Measured after the change, not estimated before it:** `plumb loc` reports
-**2,333 of ~2,600**. The +54 over the pre-change 2,279 is the intent
-requirement `fix` now enforces (P13) plus the G3 approval reason (§4 Phase 2.2,
-partially delivered — see the note there). Of the ~267 remaining, ~106 is
-Phase 2's unbuilt half and 70 is Phase 3, leaving ~91 genuinely spare.
-
-**Phases 4–6 remain unauthorized and are now visibly unaffordable**: 405
-budgeted against ~130 spare. That gap is deliberate and is not resolved here.
-It is resolved by Phase 3's exit gate, which re-scopes 4–6 in the light of a
-real escape series — at which point the honest answer may be that most of them
-are cut rather than funded.
-
-| Phase | Item | Lines |
-|---|---|---:|
-| 1 | Sandbox harvest (adapters + doctor) | 25 |
-| 1 | `plumb fix` named pipeline | 45 |
-| 1 | Baseline ratchet + `doctor --fix` migration | 180 |
-| 1 | `plumb run` sequencing | 60 |
-| 1 | Doc-line category in `diff_adds` + `loc` | 30 |
-| **1** | **subtotal (estimate)** | **340** |
-| **1** | **actual — measured via `plumb loc` between commits (§4.0b)** | **314** |
-| 2 | Blind the verdict at G3 | 25 |
-| 2 | G3 telemetry (duration, lines, reason) | 20 |
-| 2 | Seeded-defect drills | 35 |
-| 2 | Habituation report in `stats` | 40 |
-| **2** | **subtotal** | **120** |
-| 3 | Post-merge escape attribution | 50 |
-| 3 | Escape rate in `stats` | 20 |
-| **3** | **subtotal** | **70** |
-| **1–3** | **authorized total (estimate)** | **530** |
-| 4 | Test-adequacy ratchet on core paths | 70 |
-| 5 | `plumb explain` over records (no index) | 40 |
-| 5 | Interrogation round | 40 |
-| 5 | `plumb probe` | 70 |
-| 6 | `core_paths` classification | 50 |
-| 6 | Risk-derived sampling + floors | 80 |
-| 6 | Versioned install + version check | 40 |
-| 6 | Surface self-check | 15 |
-| **4–6** | **budgeted, not authorized** | **405** |
-
-**Decision: Phases 1–3 are authorized against the existing ceiling** (530 of
-737 estimated at the time, leaving 207). **Phases 4–6 are budgeted but not
-authorized** — they are contingent on Phase 3's exit gate anyway. Phase 1's
-actual-vs-estimate (314 vs 340, plus 28 unplanned for §4.0b, net 342 against a
-737 headroom that has since become 395) is the first real data point on how
-this table's estimates hold up; at 405 for Phases 4–6 against 395 remaining
-they would need either a fourth committed raise or a cut — that decision is
-made *then*, with two more real repos' worth of Phase 1 experience behind it,
-not now. **The ceiling does not move today.**
-
 ### 4.0b — Two bugs found by running the tool, not by testing it (2026-08-08)
 
 Phase 1 shipping does not mean Phase 1 was exercised only against the test
@@ -603,6 +533,133 @@ Phase 5 starts, shipping either one requires either raising the ceiling in
 the open or retiring an existing command to make room — the discipline the
 diff budget already asks for, applied to the tool's own surface. Recorded now
 so Phase 5 doesn't rediscover it as a surprise.
+
+### 4.0c — The ceiling moves to ~2,600, and why (2026-08-11)
+
+`plumb loc` now reports **2,279 of ~2,300**. The 395 lines of headroom recorded
+above were spent in one weekend, without the decision this section exists to
+force: 427 added product lines across five commits (2026-08-08 to 2026-08-11 —
+dotnet gate discovery, the `init` bug, a 252-line bug batch, stakes-proportional
+critique, sandbox fixes), taking the figure to 2,292 before the `fix` widening
+handed 13 back. The ceiling was breached before anyone looked at it. That is the
+same failure §4.0 records twice — arithmetic carried forward instead of
+verified — and it is now recorded a third time, which is the argument for
+checking `plumb loc` at the *start* of a change rather than the end.
+
+**Decision: the ceiling moves to ~2,600.** This is the fourth committed raise.
+The reason is the two phases it is meant to cover: Phase 2 at 120 lines and
+Phase 3 at 70, which do not fit in 21 lines of headroom and which every later
+phase is validated against. 2,600 leaves ~270 spare after both — enough for one
+phase's worth of estimate error at the rate §4.0's table has been running, and
+not enough to stop being a constraint.
+
+*Corrected 2026-08-11, post-merge:* this section first recorded the `fix`
+widening as net **−13**, "paying for itself." That figure was read mid-change
+and then carried forward while the task kept growing — the required spec, the
+G3 approval reason, the JSON escaping, the self-hosted field. Measured after
+the merge, `plumb loc` reports **2,333**: the task cost about **+54**, not −13.
+The error is small and the mechanism is not. §4.0 has now recorded four
+budget-arithmetic failures, and every one has the same shape: a number taken
+once and reused after the thing it measured had changed. P9 says verify at the
+time of writing. The operational reading is narrower — verify at the time of
+*merge*, because that is the only moment the number is final.
+
+**Measured after the change, not estimated before it:** `plumb loc` reports
+**2,333 of ~2,600**. The +54 over the pre-change 2,279 is the intent
+requirement `fix` now enforces (P13) plus the G3 approval reason (§4 Phase 2.2,
+partially delivered — see the note there). Of the ~267 remaining, ~106 is
+Phase 2's unbuilt half and 70 is Phase 3, leaving ~91 genuinely spare.
+
+**Phases 4–6 remain unauthorized and are now visibly unaffordable**: 405
+budgeted against ~130 spare. That gap is deliberate and is not resolved here.
+It is resolved by Phase 3's exit gate, which re-scopes 4–6 in the light of a
+real escape series — at which point the honest answer may be that most of them
+are cut rather than funded.
+
+| Phase | Item | Lines |
+|---|---|---:|
+| 1 | Sandbox harvest (adapters + doctor) | 25 |
+| 1 | `plumb fix` named pipeline | 45 |
+| 1 | Baseline ratchet + `doctor --fix` migration | 180 |
+| 1 | `plumb run` sequencing | 60 |
+| 1 | Doc-line category in `diff_adds` + `loc` | 30 |
+| **1** | **subtotal (estimate)** | **340** |
+| **1** | **actual — measured via `plumb loc` between commits (§4.0b)** | **314** |
+| 2 | Blind the verdict at G3 | 25 |
+| 2 | G3 telemetry (duration, lines, reason) | 20 |
+| 2 | Seeded-defect drills | 35 |
+| 2 | Habituation report in `stats` | 40 |
+| **2** | **subtotal** | **120** |
+| 3 | Post-merge escape attribution | 50 |
+| 3 | Escape rate in `stats` | 20 |
+| **3** | **subtotal** | **70** |
+| **1–3** | **authorized total (estimate)** | **530** |
+| 4 | Test-adequacy ratchet on core paths | 70 |
+| 5 | `plumb explain` over records (no index) | 40 |
+| 5 | Interrogation round | 40 |
+| 5 | `plumb probe` | 70 |
+| 6 | `core_paths` classification | 50 |
+| 6 | Risk-derived sampling + floors | 80 |
+| 6 | Versioned install + version check | 40 |
+| 6 | Surface self-check | 15 |
+| **4–6** | **budgeted, not authorized** | **405** |
+
+**Decision: Phases 1–3 are authorized against the existing ceiling** (530 of
+737 estimated at the time, leaving 207). **Phases 4–6 are budgeted but not
+authorized** — they are contingent on Phase 3's exit gate anyway. Phase 1's
+actual-vs-estimate (314 vs 340, plus 28 unplanned for §4.0b, net 342 against a
+737 headroom that has since become 395) is the first real data point on how
+this table's estimates hold up; at 405 for Phases 4–6 against 395 remaining
+they would need either a fourth committed raise or a cut — that decision is
+made *then*, with two more real repos' worth of Phase 1 experience behind it,
+not now. **The ceiling does not move today.**
+
+### 4.0d — Four more found the same way, plus one the tool could not find (2026-08-11)
+
+§4.0b's mechanism held: every defect below came from running plumb on real
+work, none from the test suite. The occasion was `dark-mode` in `happyfrogger`
+(a C#/.NET static-site generator) — the first task ever taken end to end, G0
+through G3, on 2026-08-09/10. It cost $11.52 and 2,245s of agent time, took
+three spec-critic rounds, failed G2 five times, drew one `blocking` G2.5
+verdict that forced a re-implement, and merged. Recorded because the failures
+are the data, not the merge.
+
+1. **G2 discovered nothing in a .NET repo.** `discover_checks` knew npm, cargo,
+   go and make; a repo whose quality bar is `dotnet build/test/format` was
+   refused as having no toolchain. P8 says meet the repo where it is, and the
+   repo was standing right there.
+2. **`plumb init` mis-baselined on second run** — the fix is small and the
+   lesson is not: `init` is the one command that runs before anyone trusts the
+   tool, so its bugs are the ones that decide whether there is a second task.
+3. **Spec critique was one-size.** A personal static site got the same
+   adversarial pass as a payments service. The fix (`critique_stakes =
+   low|normal|high`) is P13 applied to critique rather than to gates — the
+   same proportionality argument, one layer up.
+4. **The sandbox blocked the build it was protecting.** Filesystem and network
+   isolation (§7.4) denied the registry access `dotnet restore` needs, so the
+   implementer spent its run fighting the sandbox. Fixed by bootstrapping
+   dependencies *outside* the sandbox before the agent starts, and by
+   `sandbox_excluded_commands`.
+
+**And one the tool could not find, because it was the tool's own bypass.**
+Fixes 1–4 were themselves written by hand and committed straight to master:
+427 added product lines over five commits, no gate, no record, one commit at
+562 lines against a 400-line budget. `plumb loc` was not consulted, so the
+~2,300 ceiling was crossed unnoticed — the §4.0 arithmetic failure, third
+occurrence. The cause was structural, not sloppiness: `fix` capped itself at
+one file and forty lines, so the only pipeline proportionate to hand-written
+work refused all of it. That is the finding §4.0c and the P13 amendment
+answer, and it is the strongest evidence this plan has produced for P10 —
+where the tool needs the human to do something, it must gate, not exhort.
+Nothing exhorted anyone to run `plumb loc`, so nobody did.
+
+*Method note:* these five are recorded twelve to seventy-two hours after the
+fact, reconstructed from git history and `events.jsonl`. That is already too
+late — the `dark-mode` G2 failure loop is a count, not a description, because
+nobody wrote down what each failure was at the time. Phase 3's escape series
+depends on this kind of observation being cheap and immediate. If it stays a
+weekend-reconstruction exercise, the series will be thin in exactly the way
+that makes it unfalsifiable.
 
 ### Phase 1 — Usable on a Tuesday evening — ✅ shipped 2026-08-08
 

@@ -148,6 +148,46 @@ in advance (PLUMBLINE-PLAN.md P13), and G2/G3 hold in it exactly as they do
 in the full pipeline. `plumb status` marks the gates it doesn't include as
 `exempt`, never as a fabricated pass.
 
+### Authoring a fix
+
+```sh
+# 1. make the change first — edit files, leave them uncommitted
+vim src/thing.ts
+
+# 2. scaffolds .tasks/quick-fix/SPEC.md, then stops
+plumb fix quick-fix
+
+# 3. write ## Problem and ## Proposal in that file
+vim .tasks/quick-fix/SPEC.md
+
+# 4. same command again: G2 → G3 → commit + decision record
+plumb fix quick-fix
+```
+
+The order matters. `fix` gates what is uncommitted in your checkout, so a clean
+tree gives you "nothing uncommitted to gate" — the change comes first, the task
+second. Everything else uncommitted rides into the same commit and the same
+record, so land or stash unrelated work before you start: one task, one intent.
+
+Four things that catch people:
+
+- **Don't run `plumb spec` or `plumb gate g0` on a fix task.** Both mark it as a
+  full-pipeline task, and `fix` then refuses the name rather than silently
+  downgrading a task that may already have been planned and critiqued. Starting
+  over means `rm -rf .tasks/<name>` first.
+- **Don't touch `Status:`.** G0 is not in this pipeline's gate set, so a fix
+  spec is never approved or draft — it is `n/a`, and the scaffold says so.
+- **Placeholders are refused.** The scaffolded Problem and Proposal must be
+  replaced with real text. There is no reviewer in this pipeline, so that text
+  is the only surviving account of why the change was made.
+- **G2 goes quiet while your tests run.** It prints the command and nothing
+  else until the command finishes — on a slow suite that reads as a hang. It
+  isn't one.
+
+At G3 you are asked to approve *and* to say why in one line. The reason is
+recorded and quoted in the decision record; its length is one of the signals
+`plumb stats` watches for habituation (PLUMBLINE-PLAN.md P11).
+
 Around the pipeline:
 
 | Command | What it does |
