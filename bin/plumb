@@ -319,6 +319,22 @@ EOF2
   info "merged $(git -C "$root" rev-parse --short HEAD); decision record: decisions/$(basename "$rec")"
   # Vault writeback (build step 6): automatic when PLUMB_VAULT points at a
   # directory (your Obsidian vault); the in-repo decisions/ stays canonical.
+  #
+  # PLUMB_VAULT_MODE=telemetry exists for repos that are not yours to copy out
+  # of. A decision record embeds the spec and the approval reason; on an
+  # employer's repo that is their material, so the one route out of the repo is
+  # the one route you must not take. Telemetry mode carries the numbers and
+  # leaves the prose: metadata lines only, no spec body, no reason text, plus
+  # events.jsonl with the reason stripped so `stats` and `calibrate` can pool
+  # work and home into one series. Task names still travel — without them the
+  # series cannot be read, and that is a deliberate trade, not an oversight.
+  # An env var, not a config key: this is a property of the machine you are
+  # sitting at, not of the repo, and the surface check (§4.0a) counts keys.
+  vmode="${PLUMB_VAULT_MODE:-full}"
+  case "$vmode" in
+    full|telemetry) ;;
+    *) die "PLUMB_VAULT_MODE: no such mode '$vmode' — expected 'full' or 'telemetry'" ;;
+  esac
   if [ -n "${PLUMB_VAULT:-}" ] && [ -d "$PLUMB_VAULT" ]; then
     rname="$(basename "$root")"
     vdir="$PLUMB_VAULT/plumb/$rname"
@@ -343,9 +359,22 @@ EOF2
       if [ -n "$prev" ]; then echo "[[$rname]] · previous: [[$prev]]"
       else echo "[[$rname]]"; fi
       echo
-      cat "$rec"
+      if [ "$vmode" = telemetry ]; then
+        # Everything above '## Spec' is metadata (dates, gates, diff stat,
+        # cost); the approval reason is free text and goes with the prose.
+        sed '/^## Spec/,$d' "$rec" | grep -v '^- Approved because:'
+      else
+        cat "$rec"
+      fi
     } > "$vdir/$(basename "$rec")"
-    info "vault: $vdir/$(basename "$rec")"
+    # The series itself. `reason` is dropped whole rather than blanked —
+    # reason_len is the habituation signal (P11) and survives; the words do
+    # not leave the repo. ($td is valid here in both flows: the worktree merge
+    # restores .tasks/<name> into root tracked, moments before this runs.)
+    if [ "$vmode" = telemetry ] && [ -f "$td/report/events.jsonl" ]; then
+      sed 's/,"reason":"[^"]*"//' "$td/report/events.jsonl" > "$vdir/$name.events.jsonl"
+    fi
+    info "vault: $vdir/$(basename "$rec")${vmode:+ ($vmode)}"
   elif [ -n "${PLUMB_VAULT:-}" ]; then
     info "PLUMB_VAULT is set but not a directory — vault writeback skipped"
   fi

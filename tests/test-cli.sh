@@ -198,6 +198,43 @@ if printf '%s' "$OUT" | grep -q "Self-hosted:"; then fail "self-hosted flag outs
 # shellcheck disable=SC2016  # the literal shell source is the thing being matched
 if grep -q '\[ "\$root" = "\$PLUMB_HOME" \]' "$PROOT/bin/plumb"; then pass; else fail "self-hosted flag is not gated on the \$root = \$PLUMB_HOME path compare"; fi
 
+t "PLUMB_VAULT_MODE=telemetry carries the numbers and leaves the prose"
+mkrepo; mktask y
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-07-09 by test" > .tasks/y/report/g3-approved
+printf 'checked the retry path by hand\n' > .tasks/y/report/g3-reason
+printf '# R\n\nVERDICT: pass\n' > .tasks/y/report/review.md
+printf '{"ts":"t","phase":"human-decision","decision":"approve","reason":"checked the retry path by hand","reason_len":29}\n' \
+  > .tasks/y/report/events.jsonl
+mkdir -p "$TESTTMP/vault"
+PLUMB_VAULT="$TESTTMP/vault" PLUMB_VAULT_MODE=telemetry run plumb merge y
+if [ "$RC" -eq 0 ]; then pass; else fail "telemetry merge failed: $OUT"; fi
+V="$TESTTMP/vault/plumb/repo"
+filehas "$V/"*-y.md "Pipeline:"                                    # metadata kept
+filehas "$V/"*-y.md "VERDICT: pass"                                # verdict kept
+run cat "$V/"*-y.md
+if printf '%s' "$OUT" | grep -q "## Spec"; then fail "spec body reached the vault: $OUT"; else pass; fi
+if printf '%s' "$OUT" | grep -q "checked the retry path"; then fail "approval reason reached the vault"; else pass; fi
+hasfile "$V/y.events.jsonl"                                        # series copied
+filehas "$V/y.events.jsonl" '"reason_len":29'                      # signal kept
+run cat "$V/y.events.jsonl"
+if printf '%s' "$OUT" | grep -q '"reason"'; then fail "reason field survived in telemetry events"; else pass; fi
+run python3 -c "import json,sys; [json.loads(l) for l in open(sys.argv[1]) if l.strip()]" "$V/y.events.jsonl"
+if [ "$RC" -eq 0 ]; then pass; else fail "telemetry events.jsonl is not valid JSON: $OUT"; fi
+# the in-repo record stays whole — only the copy is redacted
+filehas decisions/*-y.md "## Spec"
+filehas decisions/*-y.md "checked the retry path by hand"
+
+t "an unknown PLUMB_VAULT_MODE fails loud"
+mkrepo; mktask y
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-07-09 by test" > .tasks/y/report/g3-approved
+mkdir -p "$TESTTMP/vault"
+PLUMB_VAULT="$TESTTMP/vault" PLUMB_VAULT_MODE=partial no plumb merge y
+has "no such mode 'partial'"
+
 t "merge writes the record to PLUMB_VAULT when configured"
 mkrepo; mktask y
 touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
@@ -211,6 +248,8 @@ filehas "$TESTTMP/vault/plumb/repo/"*-y.md "tags: \[plumb, decision-record\]"
 filehas "$TESTTMP/vault/plumb/repo/"*-y.md "VERDICT: pass"
 filehas "$TESTTMP/vault/plumb/repo/"*-y.md '\[\[repo\]\]'          # hub link
 hasfile "$TESTTMP/vault/plumb/repo/repo.md"                        # hub note created
+filehas "$TESTTMP/vault/plumb/repo/"*-y.md "## Spec"               # default mode is unredacted
+if [ -e "$TESTTMP/vault/plumb/repo/y.events.jsonl" ]; then fail "default mode copied telemetry"; else pass; fi
 # a second merged task chains to the previous record
 mktask z
 touch .tasks/z/report/g0.pass .tasks/z/report/g1.pass .tasks/z/report/g2.pass \
