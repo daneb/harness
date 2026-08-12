@@ -90,6 +90,7 @@ printf 'changed line\n' >> src/app.sh
 printf 'brand new\n' > src/newfile.ts
 run plumb diff y                                  # captured (non-tty) → plain, no pager
 has "changed line"; has "src/newfile.ts"
+has "brand new"                                   # new files show their CONTENT, as G3 does
 if printf '%s' "$OUT" | grep -q "$(printf '\033')"; then fail "raw escape codes in piped diff"; else pass; fi
 
 t "require_adapter fails loud on a bad adapter value"
@@ -1016,3 +1017,9 @@ chmod +x "$TESTTMP/bin/kiro-cli"
 PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
   run plumb critique y
 has "adapter: kiro"
+
+t "diff names a binary new file without spewing its bytes"
+mkrepo; mktask y
+printf '\000\001\002binary\000here\n' > src/blob.bin
+run plumb diff y
+has "src/blob.bin"; has "binary,"

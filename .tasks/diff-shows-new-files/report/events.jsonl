@@ -1,0 +1,3 @@
+{"ts":"2026-08-12T11:18:35","phase":"gate:g2","result":"pass","duration_s":102}
+{"ts":"2026-08-12T11:19:44","phase":"human-decision","decision":"approve","reason":"Basic fix for diff tracking","reason_len":27}
+{"ts":"2026-08-12T11:19:44","phase":"gate:g3","result":"pass","duration_s":69}

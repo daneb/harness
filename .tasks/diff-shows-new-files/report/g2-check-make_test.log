@@ -1,0 +1,3 @@
+bash tests/run.sh
+
+plumb tests: 535 assertions, 0 failed

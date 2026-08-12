@@ -788,10 +788,23 @@ Pull that work into the worktree with 'plumb adopt $name', then re-gate. (TROUBL
     twd="$(task_wd)"
     [ "$twd" = "$root" ] || echo "task tree: $twd (branch task/$name)" >&2
     untracked=$(git -C "$twd" ls-files --others --exclude-standard | sed -e 's/^"//' -e 's/"$//' | grep -vE '^(\.tasks/|decisions/)' || true)
+    # New files are shown in full, the way G3 shows them (gates/g3-human.sh).
+    # A name-only list is worse than useless mid-task: `git diff HEAD` cannot
+    # see an untracked file, and after a fan-out join `reset --mixed` turns
+    # every added file back into an untracked one — so the whole output of a
+    # multi-task implement run was a list of paths with no content anywhere.
+    # The command you reach for to investigate must not show less than the gate.
     emit_untracked() {
       [ -n "$untracked" ] || return 0
-      echo; echo "── New (untracked) files ──"
-      printf '%s\n' "$untracked" | sed 's/^/  + /'
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        printf '\n── New file: %s ──\n' "$f"
+        # -I treats a binary file as non-matching: skip its bytes, keep its name.
+        if grep -Iq . "$twd/$f" 2>/dev/null; then sed 's/^/    /' "$twd/$f"
+        else echo "    (binary, $(wc -c < "$twd/$f" | tr -d ' ') bytes)"; fi
+      done <<EOF_UNTRACKED
+$untracked
+EOF_UNTRACKED
     }
     if [ ! -t 1 ]; then                                   # piped/redirected: clean plain text
       git -C "$twd" diff HEAD 2>/dev/null; emit_untracked
