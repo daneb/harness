@@ -1,0 +1,8 @@
+G2: task 'no-silent-defaults' — scope from its PLAN.md
+G2: diff 17/400 added product lines (20 test lines exempt, 19 doc lines exempt, 3 deleted free), all changes in scope
+==> G2: commands below are discovered from this repo's own manifests — to change one, change the script it names (specs instruct agents; manifests instruct gates)
+==> G2 check: make lint
+G2: make lint — passed
+==> G2 check: make test
+G2: make test — passed
+G2: all repo checks at or better than baseline

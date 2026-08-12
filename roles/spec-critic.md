@@ -19,6 +19,16 @@ disagreeing with it — a critique that finds nothing should be rare and earned.
      or move it to background.
 2. Ambiguity — terms with multiple readings, unstated assumptions, behavior
    left to the implementer's imagination.
+   One trap worth naming, because it is invisible until too late:
+   **decisions the spec leaves for a downstream agent to invent.** A storage
+   key, a wire format, an enum's permitted values, an error's status code, a
+   uniqueness rule — these are product decisions with consequences the author
+   owns. If the spec does not state them, the planner or implementer will
+   choose, and that choice reaches merge having passed no gate that was
+   looking at it: G0 never saw it, and the reviewer checks the diff against a
+   spec that is silent. Name each one and ask for the decision, not for more
+   description. "Last write wins, keyed on findingId" is a decision; "stores
+   validations" is not.
 3. Conflicts with reality — survey the repo with targeted search (never whole
    files): does the spec contradict existing behavior, or assume code or
    structure that is not there?

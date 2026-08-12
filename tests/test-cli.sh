@@ -996,3 +996,23 @@ mkrepo
 printf 'agent_model = "auto"\ndiff_budget_lines = 400\n' >> .plumb.toml
 run plumb doctor
 if printf '%s' "$OUT" | grep -q "does not read"; then fail "known keys reported as unknown: $OUT"; else pass; fi
+
+t "usage resolves the adapter instead of printing the variable name"
+mkrepo
+PLUMB_ADAPTER=kiro run plumb
+has "Adapter: kiro"
+if printf '%s' "$OUT" | grep -q 'PLUMB_ADAPTER (default'; then fail "usage printed the literal variable: $OUT"; else pass; fi
+
+t "usage says so when the adapter is the unset default"
+mkrepo
+run env -u PLUMB_ADAPTER plumb
+has "Adapter: claude (default"; has "PLUMB_ADAPTER is unset"
+
+t "every agent phase announces which adapter it runs"
+mkrepo; mktask y
+mkdir -p "$TESTTMP/bin"
+printf '#!/bin/bash\nprintf "# Spec critique\\n\\nASSESSMENT: ready\\n"\n' > "$TESTTMP/bin/kiro-cli"
+chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  run plumb critique y
+has "adapter: kiro"

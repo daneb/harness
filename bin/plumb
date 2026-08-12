@@ -32,9 +32,16 @@ plumb — gated agent pipeline (gates, not virtue)
   plumb doctor --fix        migrate legacy .harness.toml to .plumb.toml
   plumb version             version + commit
   plumb loc                 current repo's product/test/doc line counts
-
-Adapter: $PLUMB_ADAPTER (default "claude") selects adapters/<name>.sh
 EOF
+  # Printed, not heredoc'd: the quoted heredoc above is deliberate (nothing in
+  # it should expand), which used to leave this line reading "$PLUMB_ADAPTER"
+  # literally — the one line whose whole job is to tell you which adapter you
+  # are about to run.
+  if [ -n "${PLUMB_ADAPTER:-}" ]; then
+    printf '\nAdapter: %s — selects adapters/%s.sh\n' "$PLUMB_ADAPTER" "$PLUMB_ADAPTER"
+  else
+    printf '\nAdapter: claude (default — PLUMB_ADAPTER is unset)\n'
+  fi
   exit "${1:-0}"
 }
 
@@ -194,6 +201,14 @@ fan_out() {
 
 require_adapter() {
   [ -x "$adapter" ] || die "no such adapter: ${PLUMB_ADAPTER:-claude} — available: $(cd "$PLUMB_HOME/adapters" && for f in *.sh; do printf '%s ' "${f%.sh}"; done)"
+  # Say which CLI is about to spend money and touch the tree, every time. An
+  # agent run that silently defaults to the wrong adapter is only discoverable
+  # afterwards, from a transcript's file extension — twice observed costing an
+  # hour of debugging on 2026-08-11, both times against a mental model of which
+  # CLI was running. The unset case is called out because that is the one that
+  # surprises: a shell without PLUMB_ADAPTER looks identical to one with it.
+  if [ -n "${PLUMB_ADAPTER:-}" ]; then info "adapter: $PLUMB_ADAPTER"
+  else info "adapter: claude (default — PLUMB_ADAPTER is unset)"; fi
   # agent_model applies to every role. Without it an adapter sends no model at
   # all and the CLI's account default decides — which on a metered work account
   # means the largest model available, for a spec critique. reviewer_model
