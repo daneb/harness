@@ -542,14 +542,18 @@ has "resume with: plumb plan y"
 if printf '%s' "$OUT" | grep -q "run: implement y"; then fail "run proceeded past the failing plan phase"; else pass; fi
 
 # stub that implements per-subtask: creates the file its named task owns
-mkstub_fanout() {
+mkstub_subtasks() {
   mkdir -p "$TESTTMP/bin"
   cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
 #!/bin/bash
 p="$5"
 case "$p" in
   *"ONLY the task '## Task: alpha'"*) echo "alpha was here" > src/alpha.txt ;;
-  *"ONLY the task '## Task: beta'"*)  echo "beta was here"  > src/beta.txt ;;
+  # beta records whether alpha's file is already present: sequential execution
+  # in one worktree means a later task SEES an earlier task's work (§7.10).
+  *"ONLY the task '## Task: beta'"*)
+    if [ -f src/alpha.txt ]; then echo "beta saw alpha" > src/beta.txt
+    else echo "beta was blind" > src/beta.txt; fi ;;
   *) echo "NO SUBTASK NAMED" >&2; exit 1 ;;
 esac
 echo done
@@ -557,7 +561,7 @@ EOF
   chmod +x "$TESTTMP/bin/kiro-cli"
 }
 
-mkfanplan() {  # two disjoint subtasks
+mkmultiplan() {  # two disjoint tasks
   cat > .tasks/y/PLAN.md <<'EOF'
 # PLAN — y
 
@@ -579,47 +583,51 @@ Steps:
 EOF
 }
 
-t "fan-out: parallel subtasks combine into the feature worktree"
-mkrepo; mktask y; mkfanplan; mkstub_fanout
+t "a multi-task plan runs its tasks in order, in one worktree"
+mkrepo; mktask y; mkmultiplan; mkstub_subtasks
 touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
 PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
   run plumb implement y
-if [ "$RC" -eq 0 ]; then pass; else fail "fan-out implement failed: $OUT"; fi
-has "fan-out joined"
+if [ "$RC" -eq 0 ]; then pass; else fail "multi-task implement failed: $OUT"; fi
+has "2 tasks, run in order"; has "all tasks done"
 wt="$TESTTMP/repo-worktrees/y"
 filehas "$wt/src/alpha.txt" "alpha was here"
-filehas "$wt/src/beta.txt" "beta was here"
-run git -C "$wt" status --porcelain; has "src/alpha.txt"   # combined AND uncommitted
-if [ -d "$TESTTMP/repo-worktrees/y--alpha" ]; then fail "subtask worktree not cleaned"; else pass; fi
+filehas "$wt/src/beta.txt" "beta saw alpha"                # the point of §7.10
+run git -C "$wt" status --porcelain; has "src/alpha.txt"   # uncommitted, as before
+if [ -d "$TESTTMP/repo-worktrees/y--alpha" ]; then fail "a per-subtask worktree was created"; else pass; fi
 if [ -e src/alpha.txt ]; then fail "user checkout touched"; else pass; fi
 hasfile .tasks/y/report/implement-alpha.out
 
-t "fan-out: a failing subtask names itself and keeps its worktree"
-mkrepo; mktask y; mkfanplan
+t "a failing task names itself, keeps the worktree, and stops the run"
+mkrepo; mktask y; mkmultiplan
 mkdir -p "$TESTTMP/bin"
 cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
 #!/bin/bash
 case "$5" in
-  *"'## Task: alpha'"*) echo "alpha ok" > src/alpha.txt; echo done ;;
-  *) echo "beta exploded" >&2; exit 1 ;;
+  *"'## Task: alpha'"*) echo "alpha exploded" >&2; exit 1 ;;
+  *) echo "beta ok" > src/beta.txt; echo done ;;
 esac
 EOF
 chmod +x "$TESTTMP/bin/kiro-cli"
 touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
 PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
   run plumb implement y
-if [ "$RC" -ne 0 ]; then pass; else fail "failing subtask did not fail the phase"; fi
-has "failed: beta"
-hasfile "$TESTTMP/repo-worktrees/y--beta"   # kept for inspection
+if [ "$RC" -ne 0 ]; then pass; else fail "failing task did not fail the phase"; fi
+has "task 'alpha' failed"
+hasfile "$TESTTMP/repo-worktrees/y"                        # kept for inspection
+# alpha failed, so beta never ran — a later task must not build on a broken one
+if [ -e "$TESTTMP/repo-worktrees/y/src/beta.txt" ]; then fail "beta ran after alpha failed"; else pass; fi
 
-t "fan-out: cap=1 runs subtasks sequentially and still combines"
-mkrepo; mktask y; mkfanplan; mkstub_fanout
-printf 'fanout_cap = 1\n' >> .plumb.toml
+t "a retry sees the previous attempt instead of a fresh checkout"
+mkrepo; mktask y; mkmultiplan; mkstub_subtasks
 touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass
 PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
   run plumb implement y
-if [ "$RC" -eq 0 ]; then pass; else fail "cap=1 fan-out failed: $OUT"; fi
-filehas "$TESTTMP/repo-worktrees/y/src/beta.txt" "beta was here"
+if [ "$RC" -eq 0 ]; then pass; else fail "first run failed: $OUT"; fi
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro KIRO_AGENT_DIR="$TESTTMP/kagents" \
+  run plumb implement y                                    # the retry fan-out could never do
+if [ "$RC" -eq 0 ]; then pass; else fail "retry into a dirty worktree failed: $OUT"; fi
+filehas "$TESTTMP/repo-worktrees/y/src/beta.txt" "beta saw alpha"
 
 t "adopt moves main's work into the task worktree, leaves main clean"
 mkrepo; mktask y

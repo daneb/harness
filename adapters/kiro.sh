@@ -86,7 +86,7 @@ done
 # prompt (as well as living in the agent config) — Kiro has no equivalent of
 # --append-system-prompt, and the config's file:// prompt alone proved too weak
 # to hold the output-format contract.
-sub="${PLUMB_SUBTASK:-}"   # fan-out: which task of a multi-task plan
+sub="${PLUMB_SUBTASK:-}"   # which task of a multi-task plan
 
 run_kiro() {
   local tsf="$td/report/$role${sub:+-$sub}-transcript.kiro.txt" t0 mjson esc full_prompt credits dur
@@ -179,8 +179,9 @@ rejected by the human reviewer; read $td/report/g3-feedback.md and address it."
     [ -f "$td/report/review.md" ] && prompt="$prompt Prior reviewer findings are \
 in $td/report/review.md."
     [ -n "$sub" ] && prompt="$prompt You are implementing ONLY the task \
-'## Task: $sub' from $td/PLAN.md. Sibling tasks run in parallel elsewhere — \
-never touch files outside task '$sub'-s declared Scope."
+'## Task: $sub' from $td/PLAN.md. The plan's tasks run in order in this one \
+tree, so earlier tasks' work is already here and later ones will build on \
+yours — never touch files outside task '$sub'-s declared Scope."
     run_kiro | tee "$td/report/implement${sub:+-$sub}.log"
     ;;
   reviewer)

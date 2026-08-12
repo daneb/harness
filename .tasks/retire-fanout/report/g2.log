@@ -1,0 +1,8 @@
+G2: task 'retire-fanout' — scope from its PLAN.md
+G2: diff 28/400 added product lines (32 test lines exempt, 59 doc lines exempt, 82 deleted free), all changes in scope
+==> G2: commands below are discovered from this repo's own manifests — to change one, change the script it names (specs instruct agents; manifests instruct gates)
+==> G2 check: make lint
+G2: make lint — passed
+==> G2 check: make test
+G2: make test — passed
+G2: all repo checks at or better than baseline

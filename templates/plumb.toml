@@ -12,7 +12,6 @@ reviewer_model = ""        # cross-model reviewer: "model", or "adapter/model" t
                            # different CLI (e.g. "claude/claude-opus-4-8" while PLUMB_ADAPTER=kiro)
                            # Overrides agent_model for the reviewer alone — a different model is
                            # the whole point there (P2), so it wins.
-fanout_cap = 2             # max parallel implementer tasks (enforced from build step 4)
 review_blocking = true     # if true, a "concerns" verdict also fails G2.5
 critique_stakes = "normal" # low|normal|high — how hard 'plumb critique' attacks a spec.
                            # Stakes belong to the repo: a personal site is low throughout.

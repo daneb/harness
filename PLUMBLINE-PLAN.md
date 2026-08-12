@@ -1316,6 +1316,63 @@ correction with it.
 
 ---
 
+### 7.10 — Fan-out is retired; multi-task plans run sequentially (2026-08-12)
+
+**Was:** a multi-task plan fanned out — one implementer per task, each in its
+own worktree branched from the feature worktree's HEAD, run in parallel under
+`fanout_cap`, then joined by committing each subtask branch, merging it into
+the feature worktree, and `reset --mixed` to leave the combined result
+uncommitted. ✅ shipped as build step 4; retired here.
+
+**Now:** the tasks run one after another in the *same* feature worktree. Same
+plan format, same G1 disjoint-scope check, same uncommitted result for G2. Only
+the parallelism and the per-subtask worktrees are gone.
+
+**Reason — the principle, first.** §5.1 records this project's largest open
+risk as *G3 does not scale with agent throughput*. Fan-out existed to increase
+agent throughput. It optimised the cheap resource (agent minutes) and inflated
+the expensive one (human comprehension at G3, which reads a combined diff
+assembled from agents that could not see each other's work). A feature whose
+only benefit is more of the thing your top risk is about is not carrying its
+weight.
+
+**Reason — the evidence.** Two structural failures inside one evening
+(2026-08-11), on a real multi-task plan in a work repo:
+
+1. *Blind authoring.* The plan's second task was tests for the first task's
+   code. Its worktree branched from base, so the production code did not exist
+   in it. The implementer wrote 32 tests against an API it had never compiled
+   against, and said so in its own summary. (The plan that produced this split
+   was itself a bug — see the `roles/planner.md` change of the same date — but
+   fan-out is what made the split *unrecoverable* rather than merely wasteful.)
+2. *Retries impossible.* Fan-out's final step leaves the feature worktree
+   dirty by design, and its join requires that worktree clean. So a G2 failure
+   on a multi-task plan blocks the retry meant to fix it: subtask branches fork
+   from base, regenerate everything, and the join collides with the previous
+   run's own output — after ten minutes and a full agent bill, reported as
+   "scopes overlapped in practice", which was false.
+
+Both come from one root: **subtask worktrees can see neither each other nor the
+previous attempt.** That is inherent to parallel isolated checkouts, not a
+defect to be patched. Sequential execution in one worktree dissolves both — a
+later task sees the earlier task's code, and a retry sees the attempt G2
+rejected, which is exactly what `g2.log` is handed to it to discuss.
+
+**What it costs:** three ten-minute tasks now take thirty minutes instead of
+ten, unattended. That is the whole trade, and it is worth making.
+
+**What it returns:** −56 product lines; the last four `eval` calls in the
+codebase (subtask pids, needed because bash 3.2 has no associative arrays);
+`ensure_wt`/`bootstrap_wt` calls per subtask; and the `fanout_cap` config key —
+which brings the surface back to **8 keys**, under the cap §4.0a proposes and
+which `agent_model` had just breached.
+
+**Retained:** `plan_tasks`, the `## Task:` plan format, G1's disjoint-scope
+check, and `PLUMB_SUBTASK` in both adapters. Multi-task plans are still a
+supported shape; only their execution changed. G1's scope check stays because
+disjoint scopes remain the contract that makes a multi-task plan reviewable —
+sequential execution makes overlap survivable, not correct.
+
 ## 8. Evidence base
 
 Every claim above that rests on outside work, with what it is doing here. Dated,

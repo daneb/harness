@@ -22,7 +22,7 @@ SPEC ──G0──▶ PLAN ──G1──▶ IMPLEMENT ──G2──▶ REVIEW
 |---|---|
 | pre-G0 | *(optional)* `plumb critique`: fresh-context, read-only agent attacks the draft spec — untestable criteria, ambiguity, conflicts with the repo. Advisory; never a gate |
 | G0 | SPEC.md exists, has acceptance criteria, human set `Status: approved` |
-| G1 | Plan references only real files/symbols; fan-out scopes disjoint |
+| G1 | Plan references only real files/symbols; multi-task scopes disjoint |
 | G2 | Repo's **own** lint/typecheck/tests don't regress past their recorded baseline; diff budget; scope respected. Refuses (exit 2) repos with no toolchain, or with checks that have no recorded baseline |
 | G2.5 | Fresh-context, read-only reviewer verdict: `pass` / `concerns` / `blocking` |
 | G3 | A human reads the diff. Interactive only — never automated |

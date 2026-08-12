@@ -152,51 +152,22 @@ boot_step() {
     || die "worktree bootstrap failed ($label) — see $blog"
 }
 
-# fan_out <feature-worktree> — parallel implementers for a multi-task plan;
-# join, combine into the feature worktree as uncommitted changes.
-fan_out() {
-  local wt="$1" cap base subs s swt i running failed=""
-  cap=$(cfg "$root" fanout_cap 2)
-  base=$(git -C "$wt" rev-parse HEAD)
+# run_subtasks <feature-worktree> — a multi-task plan runs its tasks one after
+# another in the SAME worktree (PLUMBLINE-PLAN.md §7.10, which retired fan-out).
+# Each implementer therefore sees what the previous one wrote, and a retry sees
+# the attempt that G2 rejected — neither was true of parallel worktrees.
+run_subtasks() {
+  local wt="$1" subs s n=0
   subs=$(plan_tasks "$td/PLAN.md")
-  info "fan-out: $(echo "$subs" | wc -l | tr -d ' ') tasks, cap $cap (G1 verified disjoint scopes)"
-  running=0
-  reap() {
-    i=0
-    while [ "$i" -lt "$running" ]; do
-      local p ss
-      eval "p=\$pid_$i"; eval "ss=\$sub_$i"
-      wait "$p" || failed="$failed $ss"
-      i=$((i + 1))
-    done
-    running=0
-  }
+  info "plan: $(echo "$subs" | wc -l | tr -d ' ') tasks, run in order (G1 verified disjoint scopes)"
   for s in $subs; do
-    swt="$(dirname "$root")/$(basename "$root")-worktrees/$name--$s"
-    ensure_wt "$swt" "task/$name--$s" "$base"
-    bootstrap_wt "$swt"
-    info "  ↳ $s → $swt"
-    PLUMB_SUBTASK="$s" "$adapter" implementer "$td" "$swt" \
-      > "$td/report/implement-$s.out" 2>&1 &
-    eval "pid_$running=$!"; eval "sub_$running=$s"
-    running=$((running + 1))
-    [ "$running" -ge "$cap" ] && reap
+    n=$((n + 1))
+    info "  ↳ $n. $s"
+    PLUMB_SUBTASK="$s" "$adapter" implementer "$td" "$wt" \
+      > "$td/report/implement-$s.out" 2>&1 \
+      || die "implement: task '$s' failed — see .tasks/$name/report/implement-$s.out (worktree kept at $wt)"
   done
-  reap
-  [ -z "$failed" ] || die "fan-out: subtask(s) failed:$failed — see .tasks/$name/report/implement-<task>.out (worktrees kept)"
-  # Combine: commit each subtask branch, merge into the feature, then reset
-  # so the whole set is uncommitted — the rest of the pipeline is unchanged.
-  for s in $subs; do
-    swt="$(dirname "$root")/$(basename "$root")-worktrees/$name--$s"
-    git -C "$swt" add -A
-    git -C "$swt" commit -q -m "wip($name--$s)" --allow-empty
-    git -C "$wt" merge -q "task/$name--$s" -m "join $s" \
-      || die "fan-out: merge conflict joining '$s' — scopes overlapped in practice; worktree kept at $swt"
-    git -C "$root" worktree remove "$swt" >/dev/null 2>&1 || true
-    git -C "$root" branch -q -D "task/$name--$s" >/dev/null 2>&1 || true
-  done
-  git -C "$wt" reset -q --mixed "$base"
-  info "fan-out joined: combined changes uncommitted in $wt"
+  info "all tasks done: changes uncommitted in $wt"
 }
 
 require_adapter() {
@@ -616,7 +587,7 @@ EOB
     # worktree that's missing the real work.
     leak_before=$(git -C "$root" status --porcelain -uall | grep -vE '(\.tasks/|decisions/)' | sort || true)
     if [ "$(plan_tasks "$td/PLAN.md" | wc -l | tr -d ' ')" -gt 1 ]; then
-      fan_out "$wt"
+      run_subtasks "$wt"
     else
       "$adapter" implementer "$td" "$wt"
     fi
@@ -790,9 +761,9 @@ Pull that work into the worktree with 'plumb adopt $name', then re-gate. (TROUBL
     untracked=$(git -C "$twd" ls-files --others --exclude-standard | sed -e 's/^"//' -e 's/"$//' | grep -vE '^(\.tasks/|decisions/)' || true)
     # New files are shown in full, the way G3 shows them (gates/g3-human.sh).
     # A name-only list is worse than useless mid-task: `git diff HEAD` cannot
-    # see an untracked file, and after a fan-out join `reset --mixed` turns
-    # every added file back into an untracked one — so the whole output of a
-    # multi-task implement run was a list of paths with no content anywhere.
+    # see an untracked file, and a multi-task implement run leaves everything
+    # its tasks wrote untracked — so the whole output of such a run was a list
+    # of paths with no content anywhere.
     # The command you reach for to investigate must not show less than the gate.
     emit_untracked() {
       [ -n "$untracked" ] || return 0
@@ -912,7 +883,7 @@ EOF_UNTRACKED
       # [baseline] entries are all <check>_lines and are skipped by that shape.
       kf="$r/.plumb.toml"; [ -f "$kf" ] || kf="$r/.harness.toml"
       if [ -f "$kf" ]; then
-        known=" reviewer_model agent_model fanout_cap review_blocking critique_stakes diff_budget_lines agent_timeout_secs sandbox_allowed_domains sandbox_excluded_commands "
+        known=" reviewer_model agent_model review_blocking critique_stakes diff_budget_lines agent_timeout_secs sandbox_allowed_domains sandbox_excluded_commands "
         bad=""
         while IFS= read -r k; do
           [ -n "$k" ] || continue

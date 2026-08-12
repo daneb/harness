@@ -60,7 +60,7 @@ edit .tasks/x/PLAN.md "- greet" "- greet
 - imaginaryFn()"
 no "$G/g1-plan.sh" "$PWD/.tasks/x" "$PWD"; has "unknown symbol: imaginaryFn"
 
-t "G1 refuses overlapping scopes on fan-out"
+t "G1 refuses overlapping scopes in a multi-task plan"
 mkrepo; mktask x
 cat >> .tasks/x/PLAN.md <<'EOF'
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # G1 — Plan gate: plan references only real files/symbols (cheap hallucination
-# detection); task file scopes are disjoint when fan-out is declared.
+# detection); task file scopes are disjoint in a multi-task plan.
 # Usage: g1-plan.sh <task_dir> <repo_root>
 set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
@@ -60,7 +60,7 @@ $(plan_list "$plan" sym "$t")
 EOF
 done
 
-# Disjoint scopes required when fan-out (>1 task) is declared.
+# Disjoint scopes required in a multi-task plan (>1 task).
 ntasks=$(echo "$tasks" | wc -l | tr -d ' ')
 if [ "$ntasks" -gt 1 ]; then
   overlap=$(plan_list "$plan" scope | awk '{print $1}' | sort | uniq -d)

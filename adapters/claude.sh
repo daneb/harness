@@ -26,7 +26,7 @@ crosstask=""
 
 # Runs claude with $prompt/$sys, saves the stream transcript, emits the usage
 # event, prints the agent's final result text on stdout.
-sub="${PLUMB_SUBTASK:-}"   # fan-out: which task of a multi-task plan
+sub="${PLUMB_SUBTASK:-}"   # which task of a multi-task plan
 
 # agent_model, if set, applies to every role. The reviewer case below overrides
 # it with reviewer_model where that is set — same precedence as the kiro adapter.
@@ -125,8 +125,9 @@ rejected by the human reviewer; read $td/report/g3-feedback.md and address it."
     [ -f "$td/report/review.md" ] && prompt="$prompt Prior reviewer findings are \
 in $td/report/review.md."
     [ -n "$sub" ] && prompt="$prompt You are implementing ONLY the task \
-'## Task: $sub' from $td/PLAN.md. Sibling tasks run in parallel elsewhere — \
-never touch files outside task '$sub'-s declared Scope."
+'## Task: $sub' from $td/PLAN.md. The plan's tasks run in order in this one \
+tree, so earlier tasks' work is already here and later ones will build on \
+yours — never touch files outside task '$sub'-s declared Scope."
     run_role --permission-mode acceptEdits ${sandbox_args[@]+"${sandbox_args[@]}"} | tee "$td/report/implement${sub:+-$sub}.log"
     ;;
   reviewer)

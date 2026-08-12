@@ -242,7 +242,7 @@ unmergeable until reattached: `git -C <worktree> checkout task/<name>`, then
 merge. Avoid this by using `plumb diff` instead of UI branch-hopping.
 
 ### `implement: the agent wrote to your MAIN checkout instead of the worktree (isolation leak)`
-An agent (often a fan-out subtask) wrote files up in main via an absolute or
+An agent wrote files up in main via an absolute or
 `../../<repo>` path instead of its worktree — worktrees isolate directories but
 don't *confine* an agent, so one can escape. `implement` now detects this
 (snapshots main before/after) and refuses rather than gating a worktree that's
