@@ -107,6 +107,20 @@ SCOPE
   return 1
 }
 
+# log_files <log> — repo-relative paths a check's output names, deduped. Used to
+# answer the question a 500-line linter dump does not: how much of this is mine?
+log_files() {
+  python3 - "$1" "$root" <<'LOGFILES' 2>/dev/null || true
+import re, sys
+log, root = sys.argv[1], sys.argv[2].rstrip('/') + '/'
+seen = set()
+for line in open(log, errors='replace'):
+    for m in re.finditer(re.escape(root) + r'([^\s:()\[\]",]+)', line):
+        seen.add(m.group(1))
+print('\n'.join(sorted(seen)))
+LOGFILES
+}
+
 fail=0; viols=""
 while IFS= read -r f; do
   [ -n "$f" ] || continue
@@ -170,8 +184,29 @@ EOF2
   if [ "$rc" -eq 0 ]; then
     echo "G2: $c — passed"
   elif [ "$clines" -gt "$base_lines" ]; then
-    cat "$clog"
-    echo "G2: $c — regressed ($clines lines of output, baseline $base_lines)" >&2
+    # A regression is always a non-zero exit (rc -eq 0 short-circuits above), so
+    # lead with that. Dumping the whole log buries the cause: a .NET build
+    # failure once arrived under 500 lines of unrelated whitespace violations
+    # (PLUMBLINE-PLAN.md 1.5.4).
+    if [ "$clines" -gt 60 ]; then
+      head -25 "$clog"
+      echo "   … $((clines - 50)) lines omitted — full output: $clog"
+      tail -25 "$clog"
+    else
+      cat "$clog"
+    fi
+    echo "G2: $c — regressed (exit $rc; $clines lines of output, baseline $base_lines)" >&2
+    # Whose failure is it? The Scope is already parsed, so saying how much of
+    # the output names files this task never declared turns "read 500 lines"
+    # into one sentence (PLUMBLINE-PLAN.md 1.5.5).
+    nin=0; nout=0
+    while IFS= read -r rf; do
+      [ -n "$rf" ] || continue
+      if in_scope "$rf"; then nin=$((nin + 1)); else nout=$((nout + 1)); fi
+    done <<SCOPESPLIT
+$(log_files "$clog")
+SCOPESPLIT
+    [ "$nout" -eq 0 ] || echo "G2: $nout of $((nin + nout)) files named in that output are outside this task's declared Scope — pre-existing there, not introduced by this change" >&2
     fail=1; failed="$failed
   $c"
   else

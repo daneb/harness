@@ -112,6 +112,7 @@ mkstub_kiro() {
   mkdir -p "$TESTTMP/bin"
   cat > "$TESTTMP/bin/kiro-cli" <<'EOF'
 #!/bin/bash
+[ "$1" = "--version" ] && { echo "kiro-cli 0.0.0-stub"; exit 0; }
 [ "$1" = "chat" ] && [ "$2" = "--no-interactive" ] && [ "$3" = "--agent" ] || { echo "BADARGS: $*" >&2; exit 1; }
 p="$5"
 case "$p" in *"YOUR ROLE AND OUTPUT CONTRACT"*"# Role:"*) : ;; *) echo "ROLE-NOT-INLINED" >&2; exit 1 ;; esac

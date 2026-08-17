@@ -585,6 +585,13 @@ are cut rather than funded.
 | 1 | Doc-line category in `diff_adds` + `loc` | 30 |
 | **1** | **subtotal (estimate)** | **340** |
 | **1** | **actual — measured via `plumb loc` between commits (§4.0b)** | **314** |
+| 1.5 | Decision-record diff counts new files | 15 |
+| 1.5 | Credits carried into the record | 15 |
+| 1.5 | Merge refuses to destroy ignored task artifacts | 25 |
+| 1.5 | Test-runner checks scored by failures, not output lines | 30 |
+| 1.5 | G2 names out-of-scope failures | 15 |
+| 1.5 | `doctor` prints PLUMB_HOME/version and runs the adapter | 20 |
+| **1.5** | **subtotal (estimate)** | **120** |
 | 2 | Blind the verdict at G3 | 25 |
 | 2 | G3 telemetry (duration, lines, reason) | 20 |
 | 2 | Seeded-defect drills | 35 |
@@ -660,6 +667,63 @@ nobody wrote down what each failure was at the time. Phase 3's escape series
 depends on this kind of observation being cheap and immediate. If it stays a
 weekend-reconstruction exercise, the series will be thin in exactly the way
 that makes it unfalsifiable.
+
+### 4.0e — The reporting layer, and the ordering rule it forces (2026-08-17)
+
+Four features merged through the full pipeline at work (2026-08-13 to 08-16),
+six through `fix` in this repo, one in a third. Phase 1's exit gate — ten tasks,
+three in each of two real repos, `decisions/` non-empty — is **met**.
+
+The week produced nine defects. None came from the test suite, which went 517 →
+542 assertions and stayed green throughout. All came from running the tool on
+real work, which is §4.0b's mechanism at a scale worth reporting: on a tool
+whose own suite is its conformance spec, defects-found-by-use versus
+defects-found-by-testing ran 9 to 0.
+
+**Every gate held.** No gate admitted anything it should have refused. G2 caught
+a scope violation, 501 lines of pre-existing formatting drift, and a baseline
+regression; G1 verified paths and symbols; G3 held on every task. The refusing
+half of the tool — P1, the thesis — works. No gate produced a false refusal either: the one
+suspected (a .NET test check reported as "regressed") turned out to be a real
+build failure the gate described badly — Face A, recorded in Phase 1.5.4.
+
+**Every failure was in the reporting layer**, and in one of two forms:
+
+*Face A — the information was held and something else was printed.* The usage
+line rendering the literal string `$PLUMB_ADAPTER`; no phase naming its adapter;
+`doctor` printing nine green ticks without saying which `PLUMB_HOME` produced
+them; G2 naming which checks regressed but not which files lay outside the
+declared scope, leaving 500 lines to read by hand; `agent_watch` showing elapsed
+time that cannot distinguish work from a wedge; fan-out reporting "scopes
+overlapped" for a dirty worktree.
+
+*Face B — a number or state was asserted, and was wrong.* `doctor` reporting
+`✓ kiro CLI` from a file's existence without executing it; config keys that are
+silently inert; `Agent cost: $0` on four kiro features; and the
+decision record's `Diff:` line, computed with `git diff HEAD`, which cannot see
+an untracked file and therefore omits every file a task creates. Four merged
+records at work describe multi-file features as "1 file changed, 4 insertions".
+
+Face B is the dangerous one, because Phases 3 through 6 are instruments that
+read decision records. An escape series computed over diffs that omit new files
+is not noisy — it measures a different quantity. **Ordering rule, adopted here:
+the reporting layer is repaired before any phase that consumes its output.**
+That is Phase 1.5 in §4.0's table and it precedes Phase 2.
+
+*A note on defect classes.* Two of the nine were the same defect in a second
+location: terminal inheritance (the test harness, then both adapters) and
+untracked-file blindness (`plumb diff`, then the decision record). In both cases
+the first instance was fixed without sweeping for siblings, and in the second
+that omission wrote false history into four permanent records. A defect that
+turns out to be a class gets a sweep, not a patch. The sweep for `git diff HEAD`
+has since been run: four call sites, three already correct, one repaired in
+Phase 1.5.
+
+*What the week says about the risk register.* §5.5 names abandonment-through-
+ceremony as the most likely end of this project. The observed near-miss was not
+ceremony. It was a tool that refuses correctly and explains badly enough that
+its author twice asked whether the work had made things worse. That is the same
+risk with a different mechanism, and it belongs in §5.5's wording.
 
 ### Phase 1 — Usable on a Tuesday evening — ✅ shipped 2026-08-08
 
@@ -770,7 +834,64 @@ were found by running `plumb init`/`doctor` against that second repo — real
 use, but short of a merge. This is the number to change before anything
 below this line gets built.
 
-### Phase 2 — Instrument the human gate (P11)
+### Phase 1.5 — Repair the reporting layer *(precedes Phase 2; §4.0e)*
+
+*Question:* does plumb describe accurately what it did, and say why it refused?
+
+**1.5.1 The decision record states the real size of the change**
+- AC1: the record's `Diff:` line counts new (untracked) files as well as
+  modifications to tracked ones — the same accounting `diff_adds` already does.
+- AC2: a test asserts a task that only creates files records a non-zero diff.
+- AC3: no other `git diff HEAD` call site omits untracked files (swept
+  2026-08-17: four sites, three already correct).
+
+**1.5.2 The record does not assert a cost it does not know**
+- AC1: an adapter reporting credits rather than dollars has those credits in the
+  record; an adapter reporting neither records `n/a`, never `$0`.
+- AC2: a test asserts a kiro-shaped events file does not produce `Agent cost: $0`.
+
+**1.5.3 Merge never destroys what git will not restore**
+- AC1: `merge` refuses when any file under the task directory is ignored, naming
+  the paths that would be lost.
+- AC2: the refusal states the fix (narrow the ignore rule) rather than only the
+  problem.
+- AC3: a test asserts a task with an ignored `report/` is refused and its files
+  survive.
+
+**1.5.4 A regression says why it failed, not how long its output was**
+
+*Corrected 2026-08-17.* This item was first written as "score test commands by
+failures, not output lines", on the belief that adding tests could fail G2 by
+lengthening output. Reading the gate disproves it: `rc -eq 0` short-circuits to
+`passed` before any line comparison, so a check that exits clean never
+regresses however much it prints. The real defect is Face A, not Face B — the
+observed failure (2026-08-16, a .NET repo) was a test *project that did not
+compile*, so `dotnet test` exited non-zero and only two of three assemblies
+ran. G2 had the exit code and reported an output-length statistic instead, then
+dumped 500 lines of unrelated whitespace violations over the build error.
+
+- AC1: a regression reports the check's exit code, since a non-zero exit is
+  what triggers it.
+- AC2: when a regressed check's output exceeds a readable length, G2 prints its
+  head and tail rather than the whole log; the full log stays on disk and is
+  named.
+- AC3: a check that exits 0 never regresses, however long its output — asserted
+  by test, because that is the claim this correction rests on.
+
+**1.5.5 G2 says which failures are not this task's**
+- AC1: on a baseline regression, G2 reports how many violations fall in files
+  outside the task's declared Scope.
+- AC2: the count is derived from the Scope G2 already parsed; no new state.
+
+**1.5.6 `doctor` identifies itself and executes what it checks**
+- AC1: `doctor` prints the resolved `PLUMB_HOME` and version as its first line.
+- AC2: the adapter check runs the CLI rather than testing a file for existence,
+  and reports an authentication failure as a failure.
+
+**Exit gate:** all six shipped, `plumb loc` re-verified, and the §4.0 ceiling
+decision retaken against that measured number rather than against an estimate.
+
+### Phase 2 — Instrument the human gate (P11) *(authorized only after Phase 1.5)*
 
 *Question:* is G3 actually reviewing, and is it decaying?
 

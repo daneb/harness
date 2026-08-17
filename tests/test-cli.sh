@@ -1031,3 +1031,89 @@ mkrepo; mktask y
 printf '\000\001\002binary\000here\n' > src/blob.bin
 run plumb diff y
 has "src/blob.bin"; has "binary,"
+
+t "the record counts new files, not just modifications (§4.0e)"
+mkrepo; mktask y
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-08-17 by test" > .tasks/y/report/g3-approved
+printf '# R\n\nVERDICT: pass\n' > .tasks/y/report/review.md
+mkdir -p src/new
+python3 -c "open('src/new/Created.cs','w').write('line\n'*40)"   # created only, never tracked
+printf 'x\n' >> src/app.sh                                        # one real modification
+ok plumb merge y
+filehas decisions/*-y.md "1 new file(s), 40 insertions"
+run cat decisions/*-y.md
+if printf '%s' "$OUT" | grep -q "Diff: n/a"; then fail "new-file-only work recorded as n/a: $OUT"; else pass; fi
+
+t "the record reports credits when the adapter has no dollar cost"
+mkrepo; mktask y
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-08-17 by test" > .tasks/y/report/g3-approved
+printf '{"ts":"t","phase":"implementer","adapter":"kiro","cost_usd":null,"credits":1.25,"duration_ms":5000}\n' \
+  > .tasks/y/report/events.jsonl
+printf 'x\n' >> src/app.sh
+ok plumb merge y
+filehas decisions/*-y.md "Agent cost: n/a"
+filehas decisions/*-y.md "Agent credits: 1.25"
+run cat decisions/*-y.md
+# shellcheck disable=SC2016  # literal \$ is grep-escaping, not expansion
+if printf '%s' "$OUT" | grep -q 'Agent cost: \$0'; then fail "kiro run recorded as free: $OUT"; else pass; fi
+
+t "merge refuses rather than deleting gitignored task files (§4.0e)"
+mkrepo; mktask y
+printf '.tasks/*/report/\n' >> .gitignore
+git add .gitignore; git commit -qm ignore
+touch .tasks/y/report/g0.pass .tasks/y/report/g1.pass .tasks/y/report/g2.pass \
+      .tasks/y/report/g2.5.pass .tasks/y/report/g3.pass
+echo "2026-08-17 by test" > .tasks/y/report/g3-approved
+printf '{"ts":"t","phase":"implementer","cost_usd":1.0,"duration_ms":5}\n' > .tasks/y/report/events.jsonl
+printf 'x\n' >> src/app.sh
+no plumb merge y
+has "gitignored"; has "transcript"
+hasfile .tasks/y/report/events.jsonl        # and nothing was destroyed
+
+t "a check that exits 0 never regresses, however long its output (1.5.4)"
+mkrepo notool; mktask y
+# shellcheck disable=SC2016  # $$ and $(PWD) are Make syntax, not shell expansion
+printf 'lint:\n\t@echo lint ok\ntest:\n\t@for i in $$(seq 1 80); do echo "line $$i"; done\n' > Makefile
+printf '[baseline]\nmake_lint_lines = 1\nmake_test_lines = 1\n' > .plumb.toml
+git add -A; git commit -qm mk
+printf 'x\n' >> src/app.sh
+ok plumb gate g2 y
+has "make test — passed"
+
+t "a regression names its exit code and does not dump a long log whole (1.5.4)"
+mkrepo notool; mktask y
+# shellcheck disable=SC2016  # $$ and $(PWD) are Make syntax, not shell expansion
+printf 'lint:\n\t@echo lint ok\ntest:\n\t@for i in $$(seq 1 90); do echo "noise $$i"; done; exit 3\n' > Makefile
+printf '[baseline]\nmake_lint_lines = 1\nmake_test_lines = 1\n' > .plumb.toml
+git add -A; git commit -qm mk
+printf 'x\n' >> src/app.sh
+no plumb gate g2 y
+has "regressed (exit"; has "lines omitted"
+
+t "a regression says how much of its output is outside the task's scope (1.5.5)"
+mkrepo notool; mktask y
+mkdir -p other
+printf 'theirs\n' > other/Legacy.cs; git add -A
+# shellcheck disable=SC2016  # $$ and $(PWD) are Make syntax, not shell expansion
+printf 'lint:\n\t@echo lint ok\ntest:\n\t@echo "$(PWD)/other/Legacy.cs(1,1): error X"; echo "$(PWD)/src/app.sh(2,1): error Y"; exit 1\n' > Makefile
+printf '[baseline]\nmake_lint_lines = 1\nmake_test_lines = 1\n' > .plumb.toml
+git add -A; git commit -qm mk
+printf 'x\n' >> src/app.sh
+no plumb gate g2 y
+has "outside this task's declared Scope"
+
+t "doctor names the install it is reporting on, and runs the adapter (1.5.6)"
+mkrepo
+run plumb doctor
+has "plumb doctor —"; has "from /"
+mkdir -p "$TESTTMP/bin"
+printf '#!/bin/bash\nexit 7\n' > "$TESTTMP/bin/kiro-cli"; chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro run plumb doctor
+has "did not answer --version"
+printf '#!/bin/bash\necho "kiro-cli 1.2.3"\n' > "$TESTTMP/bin/kiro-cli"; chmod +x "$TESTTMP/bin/kiro-cli"
+PATH="$TESTTMP/bin:$PATH" PLUMB_ADAPTER=kiro run plumb doctor
+has "kiro-cli 1.2.3"

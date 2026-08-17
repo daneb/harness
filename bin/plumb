@@ -240,23 +240,57 @@ run_gate() {
 do_merge() {
   for g in $GATES; do require_pass "$g"; done   # merge means every declared gate passed
   [ -f "$td/report/g3-approved" ] || die "no human approval record"
+  # The worktree flow copies .tasks/<name> into the branch, commits, then
+  # rm -rf's the original and lets the merge restore it. `git add -A` honours
+  # .gitignore, so anything ignored is committed nowhere and then deleted —
+  # silent, permanent, and triggered by an entirely reasonable ignore rule.
+  # Observed 2026-08-17: five features' events.jsonl destroyed by ignoring
+  # .tasks/*/report/ to keep 1.6MB transcripts out of the repo (§4.0e).
+  ignored=$(git -C "$root" ls-files --others --ignored --exclude-standard \
+            -- ".tasks/$name" 2>/dev/null | head -5 || true)
+  [ -z "$ignored" ] || die "merge: these task files are gitignored, so the merge would delete them and git could not restore them:
+$(printf '%s\n' "$ignored" | sed 's/^/  /')
+They are this task's record — costs, durations, verdicts, gate history.
+Narrow the ignore rule to the transcripts only, then re-run:
+  .tasks/*/report/*-transcript*
+  .tasks/*/report/*.err"
   twd="$(task_wd)"
   rec="$twd/decisions/$(date +%Y-%m-%d)-$name.md"
   mkdir -p "$twd/decisions"
   pipeline=$( [ -f "$td/report/pipeline" ] && cat "$td/report/pipeline" || echo full )
   verdict=$(grep -iE '^VERDICT:' "$td/report/review.md" 2>/dev/null | tail -1 || echo "VERDICT: (no review)")
-  read -r cost agent_s <<EOF2
+  # Cost and credits are different currencies and only some adapters report
+  # each. Summing cost_usd alone recorded "$0" for four real kiro features
+  # (§4.0e) — a record asserting a run was free is worse than one admitting it
+  # does not know. Absent both, the record says n/a.
+  read -r cost credits agent_s <<EOF2
 $(python3 -c "
 import json, sys
-c = t = 0
+c = k = t = 0
+seen_c = seen_k = False
 for l in open(sys.argv[1]):
     if not l.strip(): continue
     d = json.loads(l)
-    c += d.get('cost_usd') or 0
+    if d.get('cost_usd') is not None: c += d['cost_usd']; seen_c = True
+    if d.get('credits') is not None: k += d['credits']; seen_k = True
     t += d.get('duration_ms') or 0
-print(round(c, 2), t // 1000)" "$td/report/events.jsonl" 2>/dev/null || echo "n/a n/a")
+print(round(c, 2) if seen_c else 'n/a', round(k, 2) if seen_k else 'n/a', t // 1000)
+" "$td/report/events.jsonl" 2>/dev/null || echo "n/a n/a n/a")
 EOF2
+  # `git diff HEAD` cannot see an untracked file, so a task that only CREATES
+  # files recorded "1 file changed" or nothing at all — four merged records at
+  # work describe multi-file features as four insertions (§4.0e). New files are
+  # counted the same way diff_adds counts them, and the swept sibling sites
+  # (g3-human.sh, plumb diff, diff_adds) already do this.
   dstat=$(git -C "$twd" diff HEAD --stat 2>/dev/null | tail -1 | sed 's/^ *//')
+  newf=$(git -C "$twd" ls-files --others --exclude-standard 2>/dev/null \
+         | sed -e 's/^"//' -e 's/"$//' | grep -vE '^(\.tasks/|decisions/)' || true)
+  if [ -n "$newf" ]; then
+    nn=$(printf '%s\n' "$newf" | grep -c .)
+    nl=$(printf '%s\n' "$newf" | while IFS= read -r f; do [ -f "$twd/$f" ] && wc -l < "$twd/$f"; done \
+         | awk '{n += $1} END {print n + 0}')
+    dstat="${dstat:+$dstat; }$nn new file(s), $nl insertions(+)"
+  fi
   {
     echo "# Decision record — $name"
     echo
@@ -278,7 +312,9 @@ EOF2
     if [ "$root" = "$PLUMB_HOME" ]; then
       echo "- Self-hosted: yes — gates ran from this repo's own plumb, not an independent copy"
     fi
-    echo "- Agent cost: \$$cost"
+    # $ for adapters that report dollars, credits for those that report credits.
+    case "$cost" in n/a) echo "- Agent cost: n/a" ;; *) echo "- Agent cost: \$$cost" ;; esac
+    [ "$credits" = "n/a" ] || echo "- Agent credits: $credits"
     echo "- Agent time: ${agent_s}s"
     echo
     echo "## Spec"
@@ -861,7 +897,22 @@ EOF_UNTRACKED
         fail) printf '  \342\234\227 %s%s\n' "$2" "${3:+ — $3}"; fails=1 ;;
       esac
     }
-    echo "plumb doctor"
+    # A check that never runs the thing it checks confirms nothing: doctor once
+    # reported a healthy CLI on the strength of a file being executable, while
+    # that CLI could not authenticate (PLUMBLINE-PLAN.md 1.5.6). Bounded by
+    # perl's alarm — a hung probe must not become a hung doctor — and stdin is
+    # closed so a CLI that wants a prompt fails instead of waiting.
+    adapter_probe() {
+      local bin="$1" label="$2" out
+      if out=$(perl -e 'alarm 8; exec @ARGV' "$bin" --version </dev/null 2>&1); then
+        ck ok "$label" "$bin — $(printf '%s' "$out" | head -1 | cut -c1-60)"
+      else
+        ck fail "$label" "$bin did not answer --version (exit/timeout): $(printf '%s' "$out" | head -1 | cut -c1-60)"
+      fi
+    }
+    # Which install is answering? Nine green ticks about the wrong checkout cost
+    # an evening (PLUMBLINE-PLAN.md 1.5.6) — doctor now names itself first.
+    echo "plumb doctor — $(cat "$PLUMB_HOME/VERSION" 2>/dev/null || echo dev) ($(git -C "$PLUMB_HOME" rev-parse --short HEAD 2>/dev/null || echo unreleased)) from $PLUMB_HOME"
     if command -v python3 >/dev/null 2>&1; then ck ok "python3" "$(python3 -V 2>&1)"
     else ck fail "python3" "required by gates and adapters"; fi
     if command -v rg >/dev/null 2>&1; then ck ok "ripgrep"
@@ -904,7 +955,7 @@ EOF_UNTRACKED
     else ck fail "adapter" "$a — no adapters/$a.sh"; fi
     case "$a" in
       claude)
-        if command -v claude >/dev/null 2>&1; then ck ok "claude CLI"
+        if command -v claude >/dev/null 2>&1; then adapter_probe "$(command -v claude)" "claude CLI"
         else ck fail "claude CLI" "not on PATH"; fi
         sb=$(sandbox_status)
         case "$sb" in
@@ -945,7 +996,8 @@ EOF_UNTRACKED
           fi
         fi ;;
       kiro)
-        if command -v kiro-cli >/dev/null 2>&1 || command -v kiro >/dev/null 2>&1 || [ -x "${KIRO_BIN:-/nonexistent}" ]; then ck ok "kiro CLI"
+        kb="${KIRO_BIN:-$(command -v kiro-cli || command -v kiro || true)}"
+        if [ -n "$kb" ]; then adapter_probe "$kb" "kiro CLI"
         else ck fail "kiro CLI" "not on PATH (set KIRO_BIN to override)"; fi
         ck warn "sandbox" "kiro has no native sandbox equivalent — its command allowlists are containment, not confinement (TROUBLESHOOTING.md)" ;;
     esac
